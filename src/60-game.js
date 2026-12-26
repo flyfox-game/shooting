@@ -433,7 +433,7 @@ class Game {
       m.age = 0;
       this.monsters.push(m);
       this.stats.spawnedMonsters++;
-      this.effects.spawnPortal({ x: m.baseX, y: type === 'ptera' ? 2.5 : type === 'rex' ? 1.5 : 1.2, z }, 'monster');
+      this.effects.spawnPortal({ x: m.baseX, y: 0.22, z }, 'monster');
     }
 
     // 能量包：随机出现在龙群之间（带冷却与保底）
@@ -571,11 +571,16 @@ class Game {
     for (let i = this.monsters.length - 1; i >= 0; i--) {
       const m = this.monsters[i];
       m.age += dt;
-      m.scale = Math.max(0.02, easeOutBack(Math.min(1, m.age / 0.28)));
+      // 自然淡入式显现：不做夸张的弹出过冲，恐龙的接近感交给景深、雾与肢体动作
+      const grow = smoothstep(0, 0.55, Math.min(1, m.age / 0.55));
+      m.scale = 0.9 + 0.1 * grow;
       m.z -= (p.speed + m.speed) * dt;
       if (m.sway) {
         const nx = clamp(m.baseX + Math.sin(this.time * 2.2 + m.phase) * m.sway, PLAYER_MIN_X, PLAYER_MAX_X);
-        m.faceYaw = clamp((nx - m.x) * 1.4, -0.35, 0.35);
+        // 依据横向摆动速度平滑转向并压坡度，使翼龙的盘旋更自然
+        const swayV = Math.cos(this.time * 2.2 + m.phase) * m.sway * 2.2;
+        const targetYaw = clamp(swayV * 0.16, -0.36, 0.36);
+        m.faceYaw += (targetYaw - m.faceYaw) * (1 - Math.exp(-3.2 * dt));
         m.x = nx;
       }
       const hd = m.halfDepth * 0.82;

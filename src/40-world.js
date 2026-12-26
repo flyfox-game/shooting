@@ -1,111 +1,257 @@
 /* ==========================================================================
-   逐光 · RIFT RUNNER — 世界：昼夜天空、远景台地、峡谷岩柱、晶簇、路面与路缘
+   逐光 · RIFT RUNNER — 世界：昼夜天空、远景台地、平滑放样峡谷岩体、砾石路肩、路面与护栏
    ========================================================================== */
+
+function hash01(n) {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+function hash2(a, b) {
+  return hash01(a * 17.13 + b * 57.31 + 3.7);
+}
+
+/** 平滑放样山峰：三种形态（平顶方山 mesa / 细高石塔 spire / 尖锐岩峰 crag），高度与体量各异，轮廓圆滑而崎岖 */
+function addMountain(b, x, z, R, H, rng, style, segs, far, zs = 1) {
+  const dark = rng() < 0.5 ? 'cliffDark' : 'cliffNear';
+  const mid = rng() < 0.55 ? 'cliffMid' : 'cliffNear';
+  const pale = rng() < 0.7 ? 'cliffPale' : 'cliffFar';
+  const top = rng() < 0.6 ? 'cliffPale' : 'cliffFar';
+  // 每个轮廓元素为 [高度比例, 半径比例, 该环起始色带的颜色]
+  const MESA_N = [
+    [0.000, 1.46, 'talus'], [0.090, 1.26, 'talus'], [0.185, 1.04, dark], [0.285, 0.99, pale],
+    [0.300, 0.89, mid], [0.455, 0.83, pale], [0.475, 0.74, mid], [0.640, 0.69, dark],
+    [0.790, 0.60, pale], [1.000, 0.36, pale],
+  ];
+  const MESA_F = [
+    [0.000, 1.46, 'talus'], [0.190, 1.12, dark], [0.300, 0.92, pale], [0.360, 0.87, mid],
+    [0.620, 0.72, pale], [0.720, 0.64, dark], [0.900, 0.55, pale], [1.000, 0.36, pale],
+  ];
+  // 较矮的方山 / 岩丘：层数更少
+  const BUTTE_N = [
+    [0.000, 1.48, 'talus'], [0.100, 1.22, 'talus'], [0.210, 1.02, dark], [0.360, 0.95, pale],
+    [0.405, 0.86, mid], [0.640, 0.78, pale], [0.685, 0.68, mid], [0.880, 0.55, pale], [1.000, 0.34, pale],
+  ];
+  const BUTTE_F = [
+    [0.000, 1.48, 'talus'], [0.150, 1.16, dark], [0.360, 0.94, pale], [0.660, 0.72, mid],
+    [0.880, 0.54, pale], [1.000, 0.34, pale],
+  ];
+  // 细高石塔：坡积裙 → 收分的塔身 → 小顶盖（顶部收拢成圆顶）
+  const SPIRE_N = [
+    [0.000, 1.56, 'talus'], [0.100, 1.26, 'talus'], [0.250, 0.88, dark], [0.400, 0.76, mid],
+    [0.445, 0.68, pale], [0.620, 0.62, mid], [0.820, 0.50, dark], [0.940, 0.36, pale], [1.000, 0.15, pale],
+  ];
+  const SPIRE_F = [
+    [0.000, 1.56, 'talus'], [0.140, 1.12, dark], [0.400, 0.78, mid], [0.680, 0.56, pale],
+    [0.900, 0.34, pale], [1.000, 0.15, pale],
+  ];
+  // 尖锐岩峰：节理明显的锥形山峰，顶部收成尖峰
+  const CRAG_N = [
+    [0.000, 1.58, 'talus'], [0.120, 1.20, 'talus'], [0.270, 0.96, dark], [0.360, 0.86, pale],
+    [0.530, 0.72, mid], [0.720, 0.50, pale], [0.890, 0.26, dark], [1.000, 0, pale],
+  ];
+  const CRAG_F = [
+    [0.000, 1.58, 'talus'], [0.160, 1.16, dark], [0.360, 0.86, pale], [0.600, 0.58, mid],
+    [0.840, 0.28, pale], [1.000, 0, pale],
+  ];
+  let prof;
+  if (style === 'spire') prof = far ? SPIRE_F : SPIRE_N;
+  else if (style === 'crag') prof = far ? CRAG_F : CRAG_N;
+  else if (style === 'butte') prof = far ? BUTTE_F : BUTTE_N;
+  else prof = far ? MESA_F : MESA_N;
+
+  const ph0 = rng() * TAU, ph1 = rng() * TAU, ph2 = rng() * TAU;
+  const leanK = style === 'mesa' || style === 'butte' ? 0.22 : 0.3;
+  const leanX = (rng() - 0.5) * R * leanK, leanZ = (rng() - 0.5) * R * leanK;
+  const rings = prof.map(([t, rr, c]) => ({
+    y: t * H,
+    rx: R * rr,
+    rz: rr === 0 ? 0 : R * rr * zs * (0.9 + 0.1 * Math.sin(ph1 + t * 2.2)),
+    ox: leanX * t + Math.sin(ph0 + t * 3.1) * R * 0.06,
+    oz: leanZ * t + Math.cos(ph1 + t * 2.6) * R * 0.06,
+    c,
+  }));
+  const rug = style === 'mesa' || style === 'butte' ? 1 : 1.5;
+  const radialFn = (k, i, sg) => {
+    const a = (i / sg) * TAU;
+    return 1 + rug * (0.055 * Math.sin(a * 2 + ph0 + k * 0.38) + 0.036 * Math.sin(a * 3 + ph1 - k * 0.27) + 0.02 * Math.sin(a * 5 + ph2 + k * 0.5));
+  };
+  rng(); // 保留一次随机消耗，山体不做整体偏航，保证拉长后的长轴始终沿道路方向、不会横向侵入路面
+  b.add(primLoft(rings, segs, pale, { radialFn, topColor: top, bottom: false }), makeT(x, -0.8, z, 0, 0, 0));
+}
+
+/** 圆润巨石：纬向放样椭球 + 轻微径向扰动，替代多面体感较强的二十面体 */
+function addBoulder(b, x, y, z, s, color, alt, rng, lon = 7, lat = 4) {
+  const mesh = primEllipsoid(1, 1, 1, lon, lat, color, { altColor: alt });
+  const v = mesh.verts;
+  const ph = rng() * TAU;
+  for (let i = 0; i < v.length; i += 3) {
+    const f = 1 + 0.1 * Math.sin(v[i] * 2.6 + ph) + 0.08 * Math.cos(v[i + 2] * 2.2 + v[i + 1] * 1.7 + ph);
+    v[i] *= f; v[i + 1] *= f; v[i + 2] *= f;
+  }
+  b.add(mesh, makeT(x, y, z, (rng() - 0.5) * 0.5, rng() * TAU, (rng() - 0.5) * 0.5, s * (0.92 + rng() * 0.35), s * (0.64 + rng() * 0.3), s * (0.9 + rng() * 0.3)));
+}
+
+/** 路肩干枯灌木丛：两支低伏的圆滑枝叶锥体 */
+function addShrub(b, x, z, s, rng) {
+  const cA = rng() < 0.5 ? 'scrub' : 'scrubDry';
+  for (let i = 0; i < 2; i++) {
+    const hh = (0.6 + rng() * 0.45) * s;
+    const c = i === 1 ? 'scrubDry' : cA;
+    const mesh = primLoft([
+      { y: 0, rx: 0.25 * s, rz: 0.25 * s, c },
+      { y: hh * 0.45, rx: 0.13 * s, rz: 0.13 * s, c },
+      { y: hh, rx: 0, rz: 0, c },
+    ], 4, c, { bottom: false });
+    b.add(mesh, makeT(x + (rng() - 0.5) * 0.42 * s, 0.0, z + (rng() - 0.5) * 0.42 * s, (rng() - 0.5) * 0.75, rng() * TAU, (rng() - 0.5) * 0.75));
+  }
+}
+
+/** 横跨峡谷的天然石拱：沿椭圆弧放样的连续岩管 + 地层色带 + 拱顶盖岩 */
+function addRockArch(b, idx, rng, far = false) {
+  const za = (rng() - 0.5) * 6;
+  const rx = 18.5, ry = 13.0, baseY = -1.1;
+  const n = far ? 12 : 20;
+  const segs = far ? 6 : 10;
+  const pts = [];
+  const radii = [];
+  const colors = [];
+  const bands = ['cliffDark', 'cliffDark', 'cliffNear', 'cliffNear', 'cliffNear', 'cliffMid', 'cliffMid', 'cliffMid', 'cliffMid', 'cliffPale', 'cliffPale', 'cliffPale', 'cliffMid', 'cliffMid', 'cliffMid', 'cliffNear', 'cliffNear', 'cliffNear', 'cliffDark', 'cliffDark', 'cliffDark'];
+  const shift = idx % 5;
+  for (let i = 0; i < n; i++) {
+    const th = (i / (n - 1)) * Math.PI;
+    const wob = (rng() - 0.5) * 0.05;
+    pts.push([Math.cos(th) * rx * (1 + wob), baseY + Math.sin(th) * ry * (1 + wob), za + Math.sin(th * 2.3 + idx) * 1.2 + (rng() - 0.5) * 0.8]);
+    const thick = 1.55 + 1.15 * Math.pow(1 - Math.sin(th), 1.2) + 0.22 * Math.sin(th * 5 + idx); // 拱脚更厚
+    const depth = 2.65 + 0.75 * (1 - Math.sin(th)) + 0.2 * Math.sin(th * 3 + idx * 1.7);
+    radii.push([depth, thick]);
+    colors.push(bands[(i * 2 + shift) % bands.length]);
+  }
+  b.add(primSpine(pts, radii, segs, 'cliffMid', { colors }), null);
+  // 拱顶与两肩的盖岩（圆润放样体）
+  const caps = far ? [[-4.4, 12.05, 1.95], [0.3, 12.55, 2.2], [5.0, 12.1, 1.9]] : [[-7.6, 9.6, 1.7], [-4.4, 12.05, 1.95], [0.3, 12.55, 2.2], [5.0, 12.1, 1.9], [8.4, 9.9, 1.65]];
+  for (const [cx, cy, R] of caps) {
+    const rock = primLoft([
+      { y: -R * 0.5, rx: R * 0.72, rz: R * 0.86, c: 'cliffMid' },
+      { y: -R * 0.12, rx: R * 1.04, rz: R * 1.12, c: 'cliffPale' },
+      { y: R * 0.3, rx: R * 0.74, rz: R * 0.82, c: 'cliffPale' },
+      { y: R * 0.52, rx: 0, rz: 0, c: 'cliffFar' },
+    ], far ? 5 : 7, 'cliffPale', { radialFn: (k, i, sg) => 1 + 0.06 * Math.sin((i / sg) * TAU * 2 + k + cx) });
+    b.add(rock, makeT(cx, cy, za + (rng() - 0.5) * 2.4, (rng() - 0.5) * 0.22, rng() * TAU, (rng() - 0.5) * 0.22));
+  }
+}
 
 function buildSceneryChunk(idx) {
   const rng = mulberry32(9109 + idx * 7717);
-  const b = new MeshBuilder();
+  const near = new MeshBuilder();
+  const far = new MeshBuilder();
   const glows = [];
   const dunes = [];
+  const pebbles = [];
+  let sub = 0;
+  const subRng = (salt) => mulberry32((9109 + idx * 7717 + (++sub) * 7919 + salt * 104729) | 0);
 
   for (const side of [-1, 1]) {
-    // 路边碎石（近景）
-    const nB = 3 + Math.floor(rng() * 2);
-    for (let k = 0; k < nB; k++) {
-      const x = side * (15.8 + rng() * 6.5);
-      const z = (rng() - 0.5) * 36;
-      const s = 0.9 + rng() * 1.7;
-      const T = makeT(
-        x, -0.4 + s * 0.36, z,
-        (rng() - 0.5) * 0.7, rng() * TAU, (rng() - 0.5) * 0.7,
-        s * (0.95 + rng() * 0.55), s * (0.7 + rng() * 0.6), s * (0.95 + rng() * 0.45)
-      );
-      b.add(primIcosa(1, 'cliffNear', { altColor: 'cliffMid' }), T);
+    // 道路两侧的连续山峰带：再次减半为前后两排各 1 座（每侧每块仅 2 座），沿 z 向以 22 单位等距交错排布，
+    // 山体沿道路方向大幅拉长（z 半径 ×1.9–2.0）而横向保持窄陡，前后排山体深度交叠（重叠 12 单位以上）、与相邻区块首尾相接，不在路侧留下空隙；
+    // 高度在初版方案区间基础上整体提高一半（前排 15–24.75，后排 24.75–36），不设低矮小峰；
+    // 轮廓采用圆滑放样 + 高陡的塔身比例（高宽比 2.4–5），形态在方山 / 岩丘 / 尖峰 / 石塔之间随机
+    {
+      const rows = [
+        { xb: 31, xj: 5.5, rb: 6.6, rj: 1.4, zs: 1.9, hb: 24.75, hj: 11.25, zPhase: 0.5, zj: 0.7, styles: ['mesa', 'crag', 'spire', 'mesa'], segN: 11, segF: 6 },
+        { xb: 26.2, xj: 1.8, rb: 5.4, rj: 1.0, zs: 2.0, hb: 15, hj: 9.75, zPhase: 0.0, zj: 0.7, styles: ['butte', 'crag', 'spire', 'butte'], segN: 9, segF: 5 },
+      ];
+      for (let r = 0; r < rows.length; r++) {
+        const row = rows[r];
+        const sx = side * (row.xb + rng() * row.xj);
+        const sz = -22 + row.zPhase * 44 + (rng() - 0.5) * 2 * row.zj;
+        const R = row.rb + rng() * row.rj;
+        const H = row.hb + rng() * row.hj;
+        const style = row.styles[Math.floor(rng() * row.styles.length)];
+        const salt = r + 1 + side * 17 + (idx & 3) * 5;
+        addMountain(near, sx, sz, R, H, subRng(salt), style, row.segN, false, row.zs);
+        addMountain(far, sx, sz, R, H, subRng(salt), style, row.segF, true, row.zs);
+      }
+      // 少数“直入云霄”的擎天巨峰：立在后排之后，高 54–81，细高陡峭，
+      // 峰顶越过远山与云层直抵天际，与周围 15–36 的群峰形成强烈落差
+      if (rng() < 0.36) {
+        const gx = side * (42 + rng() * 9);
+        const gz = (rng() - 0.5) * 28;
+        const gR = 5.6 + rng() * 2.4;
+        const gH = 54 + rng() * 27;
+        const gStyle = rng() < 0.72 ? 'spire' : 'crag';
+        const salt = 91 + side * 7 + (idx & 3);
+        addMountain(near, gx, gz, gR, gH, subRng(salt), gStyle, 11, false);
+        addMountain(far, gx, gz, gR, gH, subRng(salt), gStyle, 6, true);
+      }
     }
 
-    // 发光晶簇
-    const nC = 2 + (rng() < 0.45 ? 1 : 0);
-    for (let k = 0; k < nC; k++) {
-      const cx = side * (15.0 + rng() * 4.4);
+    // 路肩与坡脚巨石：一块较大的圆润放样岩体 + 两块较小的碎石（远景仅保留主石）
+    {
+      const s = 1.0 + rng() * 1.15;
+      const bx = side * (17.0 + rng() * 3.2);
+      const bz = (rng() - 0.5) * 34;
+      const col = rng() < 0.5 ? 'cliffNear' : 'cliffDark';
+      addBoulder(near, bx, -0.36 + s * 0.38, bz, s, col, 'cliffMid', subRng(3), 7, 4);
+      addBoulder(far, bx, -0.36 + s * 0.38, bz, s, col, 'cliffMid', subRng(3), 5, 3);
+      for (let k = 0; k < 2; k++) {
+        const s2 = 0.55 + rng() * 0.8;
+        addBoulder(near, side * (16.4 + rng() * 5.0), 0.1 + s2 * 0.28, (rng() - 0.5) * 38, s2, rng() < 0.5 ? 'talus' : 'cliffNear', 'cliffDark', subRng(4 + k), 5, 3);
+      }
+    }
+
+    // 干枯灌木（贴近路肩，提供尺度参照；远景省略）
+    for (let k = 0; k < 2; k++) {
+      addShrub(near, side * (14.9 + rng() * 2.0), (rng() - 0.5) * 38, 0.8 + rng() * 0.5, subRng(6 + k));
+    }
+
+    // 少量低饱和晶体（保留昼夜标志性元素，但收敛尺寸与数量）
+    if (rng() < 0.72) {
+      const cx = side * (15.0 + rng() * 0.9);
       const cz = (rng() - 0.5) * 34;
       const colorKey = rng() < 0.55 ? 'crystalA' : 'crystalB';
-      const clusterH = 1.7 + rng() * 2.2;
-      const nShards = 2 + Math.floor(rng() * 2);
-      let topY = 0;
-      for (let j = 0; j < nShards; j++) {
-        const hh = clusterH * (0.55 + rng() * 0.55);
-        const ww = 0.32 + rng() * 0.28;
-        const ox = (rng() - 0.5) * 1.5;
-        const oz = (rng() - 0.5) * 1.5;
-        const tiltX = (rng() - 0.5) * 0.55;
-        const tiltZ = (rng() - 0.5) * 0.55;
-        const T = makeT(cx + ox, 0.1 + hh * 0.86, cz + oz, tiltX, rng() * TAU, tiltZ, ww, hh, ww);
-        b.add(primOcta(1, 1, 1, colorKey, { e: 1, altColor: colorKey }), T);
-        if (hh > topY) topY = hh;
+      const clusterH = 1.15 + rng() * 1.5;
+      for (let j = 0; j < 2; j++) {
+        const hh = clusterH * (0.65 + rng() * 0.45);
+        const ww = 0.24 + rng() * 0.18;
+        const T = makeT(cx + (rng() - 0.5) * 0.9, 0.08 + hh * 0.84, cz + (rng() - 0.5) * 0.9, (rng() - 0.5) * 0.42, rng() * TAU, (rng() - 0.5) * 0.42, ww, hh, ww);
+        near.add(primOcta(1, 1, 1, colorKey, { e: 1, altColor: colorKey }), T);
+        if (j === 0) far.add(primOcta(1, 1, 1, colorKey, { e: 1, altColor: colorKey }), T);
       }
-      glows.push({ x: cx, y: 0.8 + clusterH * 0.62, z: cz, r: 1.35 + clusterH * 0.32, c: colorKey, phase: rng() * TAU });
+      glows.push({ x: cx, y: 0.55 + clusterH * 0.62, z: cz, r: 0.7 + clusterH * 0.3, c: colorKey, phase: rng() * TAU });
     }
 
-    // 中景石柱 / 尖峰
-    const nS = 2 + Math.floor(rng() * 2);
-    for (let k = 0; k < nS; k++) {
-      const x = side * (21.5 + rng() * 10.5);
-      const z = (rng() - 0.5) * 38;
-      const h = 8 + rng() * 10;
-      const r = 2.7 + rng() * 2.6;
-      const rot = rng() * TAU;
-      b.add(primFrustum(r * 1.12, r * 0.2, h, 5, 'cliffMid', { rot }), makeT(x, -0.6, z, 0, rng() * TAU, 0));
-      if (rng() < 0.55) {
-        const h2 = h * (0.45 + rng() * 0.3);
-        const r2 = r * 0.62;
-        b.add(primFrustum(r2 * 1.1, r2 * 0.16, h2, 5, 'cliffNear', { rot: rot + 0.6 }), makeT(x + side * (r * 0.9), -0.6, z + 2.2, 0, rot, 0));
-      }
-    }
-
-    // 远景平顶台地（两层）
-    for (let k = 0; k < 2; k++) {
-      const x = side * (37 + rng() * 28);
-      const z = (rng() - 0.5) * 44;
-      const h = 19 + rng() * 15;
-      const r = 7.2 + rng() * 4.8;
-      const rot = rng() * TAU;
-      b.add(primFrustum(r * 1.28, r, h, 6, 'cliffFar', { rot, bottom: false }), makeT(x, -1.2, z, 0, rng() * TAU, 0));
-      b.add(primFrustum(r * 0.78, r * 0.58, h * 0.34, 6, 'cliffFar', { rot: rot + 0.5, bottom: false }), makeT(x, -1.2 + h - 0.15, z, 0, rot, 0));
-    }
-
-    // 地面沙丘色块（贴地装饰）
+    // 地面沙斑 / 干涸冲沟（供 drawGround 使用的贴地装饰）
     for (let k = 0; k < 2; k++) {
       dunes.push({
         side,
-        x: side * (23 + rng() * 30),
+        x: side * (22 + rng() * 30),
         z: (rng() - 0.5) * 24,
         len: 9 + rng() * 12,
         wid: 3.5 + rng() * 5,
         skew: (rng() - 0.5) * 5,
-        shade: rng() < 0.5 ? 1.1 : 0.9,
+        shade: rng() < 0.5 ? 1.08 : 0.88,
+      });
+    }
+    // 路肩砾石斑点
+    for (let k = 0; k < 5; k++) {
+      pebbles.push({
+        side,
+        x: side * (14.4 + rng() * 5.6),
+        z: (rng() - 0.5) * 42,
+        s: 0.22 + rng() * 0.52,
+        col: Math.floor(rng() * 3),
       });
     }
   }
 
-  // 每隔三块出现一座横跨峡谷的天然石拱
+  // 每隔四块出现一座横跨峡谷的天然石拱
   if (idx % 4 === 2) {
-    const za = (rng() - 0.5) * 8;
-    const nSeg = 9;
-    const rx = 16.9, ry = 13.8;
-    const arcLen = (Math.PI * (rx + ry) * 0.5) / nSeg + 1.7;
-    for (let i = 0; i < nSeg; i++) {
-      const th = ((i + 0.5) / nSeg) * Math.PI;
-      const px = Math.cos(th) * rx;
-      const py = Math.sin(th) * ry - 0.4;
-      const thick = 4.0 + (rng() - 0.5) * 0.7;
-      const depth = 5.4 + (rng() - 0.5) * 1.2;
-      const col = i % 2 === 0 ? 'cliffNear' : 'cliffMid';
-      const T = makeT(px, py, za + (rng() - 0.5) * 1.4, 0, (rng() - 0.5) * 0.25, th);
-      b.add(primBox(thick, arcLen, depth, col, { topColor: 'cliffNear' }), T);
-    }
+    addRockArch(near, idx, subRng(20), false);
+    addRockArch(far, idx, subRng(20), true);
   }
 
-  return { mesh: b.build(), glows, dunes };
+  return { mesh: near.build(), meshFar: far.build(), glows, dunes, pebbles };
 }
 
 class World {
@@ -121,7 +267,7 @@ class World {
     // 路面瓦片
     this.tiles = [];
     for (let i = 0; i < TILE_COUNT; i++) {
-      this.tiles.push({ z: -24 + i * TILE_LEN, hasPost: i % 2 === 0 });
+      this.tiles.push({ id: i, z: -24 + i * TILE_LEN, hasPost: i % 2 === 0 });
     }
     // 峡谷区块
     this.chunks = [];
@@ -131,8 +277,10 @@ class World {
         idx: i,
         z: -22 + i * CHUNK_LEN,
         mesh: built.mesh,
+        meshFar: built.meshFar,
         glows: built.glows,
         dunes: built.dunes,
+        pebbles: built.pebbles,
       });
     }
 
@@ -179,8 +327,8 @@ class World {
       }
       return bumps;
     };
-    this.ridgeFar = mkRidge(1337, 9, 130, 300, 0.5, 1.0);
-    this.ridgeNear = mkRidge(2024, 10, 100, 240, 0.45, 0.95);
+    this.ridgeFar = mkRidge(1337, 12, 100, 280, 0.45, 1.15);
+    this.ridgeNear = mkRidge(2024, 14, 76, 220, 0.4, 1.0);
     this.ridgeSpan = 1500;
 
     // 环境浮尘 / 萤火
@@ -486,7 +634,7 @@ class World {
     ctx.fillStyle = rgbStr(color);
     ctx.beginPath();
     ctx.moveTo(-10, hy + 3);
-    const step = 14;
+    const step = 5;
     for (let x = -10; x <= W + step; x += step) {
       const h = this._ridgeAt(x, bumps, offset);
       ctx.lineTo(x, hy + 1 - h * amp);
@@ -538,20 +686,30 @@ class World {
     this._fillPoly(renderer, [[x0, y1, zf], [x1, y1, zf], [x1, y1, zb], [x0, y1, zb]], topRgb, mul, 1, emissive);
   }
 
-  _drawPost(renderer, px, tz, C, raw, time) {
-    this._drawBoxDirect(renderer, px, 0, 0.34, tz, 0.54, 0.54, C.post, mixRgb(C.post, C.postGlow, 0.25), 1.0, false);
-    this._drawBoxDirect(renderer, px, 0.34, 3.02, tz, 0.17, 0.17, C.post, C.post, 1.05, false);
-    this._drawBoxDirect(renderer, px, 3.06, 3.4, tz, 0.34, 0.34, C.postCap, C.postCap, 1.08, true);
-    const pulse = 0.82 + 0.18 * Math.sin(time * 3.1 + px * 0.7);
-    const alpha = clamp(0.16 + 0.17 * raw.postGlowIntensity, 0.18, 0.62) * pulse;
-    renderer.addGlow(px, 3.24, tz, 0.62 + 0.28 * this.themeMix, C.postGlow, alpha);
+  _drawPost(renderer, px, tz, C, raw, time, mix) {
+    // 细杆轮廓标：混凝土基座 + 深色杆身 + 顶部反光片（不再使用粗灯柱与常亮光球）
+    const baseC = mixRgb(C.curb, C.road, 0.35);
+    this._drawBoxDirect(renderer, px, -0.46, 0.08, tz, 0.46, 0.46, baseC, mixRgb(C.curb, C.gravel, 0.28), 0.86, false);
+    this._drawBoxDirect(renderer, px, 0.08, 2.1, tz, 0.14, 0.14, C.post, C.post, 1.04, false);
+    this._drawBoxDirect(renderer, px, 1.2, 1.32, tz, 0.15, 0.15, mixRgb(C.post, C.road, 0.4), mixRgb(C.post, C.road, 0.4), 1.0, false);
+    this._drawBoxDirect(renderer, px, 2.1, 2.2, tz, 0.19, 0.19, mixRgb(C.post, C.road, 0.25), C.post, 0.96, false);
+    // 反光片（夜间自发光，白天仅作浅色面板）
+    this._drawBoxDirect(renderer, px, 1.66, 2.0, tz - 0.085, 0.15, 0.05, C.postCap, C.postCap, 0.98 + 0.16 * mix, true);
+    const alpha = 0.04 + 0.2 * mix;
+    if (alpha > 0.02) renderer.addGlow(px, 1.83, tz - 0.1, 0.26 + 0.14 * mix, C.postGlow, alpha);
   }
 
   drawGround(renderer) {
     const pal = this.pal, C = pal.colors, raw = pal.raw;
     const camZ = renderer.cam.z;
     const chunks = this.chunks.slice().sort((a, b) => b.z - a.z);
-    const duneCol = mixRgb(C.ground, C.cliffFar, 0.42);
+    const duneCol = mixRgb(C.ground, C.cliffFar, 0.34);
+    const washCol = mixRgb(C.ground, C.gravel, 0.5);
+    const shA = mixRgb(C.gravel, C.ground, 0.08);
+    const shB = mixRgb(C.gravel, C.scrubDry, 0.16);
+    const slopeC = mixRgb(C.gravel, C.ground, 0.58);
+    const terrainA = mixRgb(C.ground, C.cliffMid, 0.07);
+    const terrainB = mixRgb(C.ground, C.scrub, 0.1);
     for (const ch of chunks) {
       const zStart = ch.z - CHUNK_LEN / 2;
       const zEnd = ch.z + CHUNK_LEN / 2;
@@ -560,13 +718,23 @@ class World {
       for (let s = 0; s < 2; s++) {
         const zA = zStart + s * 22, zB = zA + 22;
         if (zB < camZ + 0.5) continue;
-        const mul = 1 + 0.035 * Math.sin(ch.idx * 2.3 + s * 1.7);
-        const left = [[-ROAD_EDGE, -0.42, zA], [-130, -0.42, zA], [-130, -0.42, zB], [-ROAD_EDGE, -0.42, zB]];
-        const right = [[ROAD_EDGE, -0.42, zA], [130, -0.42, zA], [130, -0.42, zB], [ROAD_EDGE, -0.42, zB]];
-        this._fillPoly(renderer, left, C.ground, mul, 1, false);
-        this._fillPoly(renderer, right, C.ground, mul * 1.02, 1, false);
+        const idx = ch.idx * 2 + s;
+        const tA = 0.96 + 0.07 * hash01(idx * 5.3 + 1.2);
+        const tB = 0.95 + 0.09 * hash01(idx * 7.9 + 4.4);
+        for (let si = 0; si < 2; si++) {
+          const side = si === 0 ? -1 : 1;
+          const X = (x) => side * x;
+          // 路肩砾石带（略低于路缘石顶，与路缘石外沿留出高差）
+          const shCol = hash01(idx * 2.7 + si * 9.1 + 0.5) < 0.5 ? shA : shB;
+          this._fillPoly(renderer, [[X(ROAD_EDGE), -0.1, zA], [X(16.4), -0.1, zA], [X(16.4), -0.1, zB], [X(ROAD_EDGE), -0.1, zB]], shCol, 0.97 + 0.06 * hash01(idx * 4.1 + si), 1, false);
+          // 路肩外缘缓坡
+          this._fillPoly(renderer, [[X(16.4), -0.1, zA], [X(19.6), -0.42, zA], [X(19.6), -0.42, zB], [X(16.4), -0.1, zB]], slopeC, tA, 1, false);
+          // 峡谷地表
+          const terCol = hash01(idx * 3.7 + si * 1.3 + 2) < 0.5 ? terrainA : terrainB;
+          this._fillPoly(renderer, [[X(19.6), -0.42, zA], [X(130), -0.42, zA], [X(130), -0.42, zB], [X(19.6), -0.42, zB]], terCol, tB, 1, false);
+        }
       }
-      // 沙丘高光
+      // 沙丘高光与干涸冲沟
       for (const d of ch.dunes) {
         const wx = d.x;
         const z0 = ch.z + d.z;
@@ -576,7 +744,23 @@ class World {
           [wx + d.wid * 0.5, -0.4, z0 + d.skew * 0.5 + d.len],
           [wx - d.wid * 0.5, -0.4, z0 + d.len],
         ];
-        this._fillPoly(renderer, pts, duneCol, d.shade, 0.5, false);
+        this._fillPoly(renderer, pts, d.shade > 1 ? duneCol : washCol, d.shade, 0.4, false);
+      }
+      // 路肩散落砾石
+      for (const p of ch.pebbles) {
+        const wz = ch.z + p.z;
+        if (wz < camZ + 0.8 || wz > camZ + raw.fogFar * 0.78) continue;
+        const s = p.s;
+        const wx = p.x;
+        const col = p.col === 0 ? C.cliffPale : (p.col === 1 ? C.cliffMid : C.talus);
+        const y = -0.065 - smoothstep(16.4, 19.6, Math.abs(wx)) * 0.32;
+        const pts = [
+          [wx - s, y, wz - s * 0.45],
+          [wx + s * 0.75, y - 0.012, wz - s * 0.9],
+          [wx + s * 1.05, y, wz + s * 0.55],
+          [wx - s * 0.5, y - 0.012, wz + s * 0.85],
+        ];
+        this._fillPoly(renderer, pts, col, 0.78 + 0.34 * hash01(wz * 0.37 + wx), 0.78, false);
       }
     }
   }
@@ -587,6 +771,12 @@ class World {
     const roadC = C.road, lineC = C.roadLine, curbC = C.curb, edgeC = C.edgeGlow;
     const tiles = this.tiles.slice().sort((a, b) => b.z - a.z);
     const y = 0;
+    const CURB_H = 0.42;
+    const darkC = mixRgb(roadC, C.post, 0.55);
+    const lightC = mixRgb(roadC, C.gravel, 0.42);
+    const sandC = mixRgb(C.talus, roadC, 0.3);
+    const wearC = mixRgb(roadC, C.post, 0.22);
+    const lineEdge = mixRgb(lineC, roadC, 0.32);
 
     for (const tile of tiles) {
       const tz = tile.z;
@@ -594,60 +784,118 @@ class World {
       const depthApprox = Math.max(0, tz - cam.z);
       if (depthApprox > raw.fogFar + 16) continue;
       const fogApprox = smoothstep(raw.fogNear, raw.fogFar, depthApprox);
+      const detail = 1 - fogApprox;
+      const near = 1 - smoothstep(64, 132, depthApprox); // 远距离只保留基础路面与标线，细节交给近处瓦片
 
-      // 路面：两块 8 单位长的子面，带轻微明暗节奏
+      // 1) 沥青底面：按 8 单位分段，用哈希做细微色差与冷热变化
       for (let s = 0; s < 2; s++) {
+        const gid = tile.id * 2 + s;
         const z0 = tz - 8 + s * 8, z1 = z0 + 8;
-        const parity = Math.round((z0 + 4000) / 8) % 2;
-        this._fillPoly(renderer, [[-ROAD_HALF, y, z0], [ROAD_HALF, y, z0], [ROAD_HALF, y, z1], [-ROAD_HALF, y, z1]], roadC, parity === 0 ? 1.0 : 1.035, 1, false);
+        const tone = 0.955 + 0.075 * hash2(gid, 2.37);
+        const base = hash2(gid, 6.11) < 0.5 ? roadC : mixRgb(roadC, C.curb, 0.1);
+        this._fillPoly(renderer, [[-ROAD_HALF, y, z0], [ROAD_HALF, y, z0], [ROAD_HALF, y, z1], [-ROAD_HALF, y, z1]], base, tone, 1, false);
       }
 
-      if (fogApprox < 0.82) {
-        // 轮胎磨痕
-        for (const laneX of LANES) {
-          for (const off of [-1.28, 1.28]) {
-            const x0 = laneX + off - 0.44, x1 = laneX + off + 0.44;
-            this._fillPoly(renderer, [[x0, y + 0.012, tz - 8], [x1, y + 0.012, tz - 8], [x1, y + 0.012, tz + 8], [x0, y + 0.012, tz + 8]], roadC, 0.8, 0.5 * (1 - fogApprox), false);
+      if (detail > 0.08) {
+        // 2) 沥青修补块（新旧路面差异）
+        for (let k = 0; k < 2; k++) {
+          const hv = hash2(tile.id, k * 11.3 + 7.7);
+          if (hv > 0.58 || near < 0.04) continue;
+          const cx = (hash2(tile.id, k * 5.1 + 1.9) - 0.5) * 15.6;
+          const w = 2.0 + hash2(tile.id, k * 3.3 + 4.1) * 2.8;
+          const len = 1.8 + hash2(tile.id, k * 7.7 + 2.6) * 2.8;
+          const cz = tz + (hash2(tile.id, k * 9.1 + 0.8) - 0.5) * 11;
+          const col = hv < 0.28 ? lightC : darkC;
+          this._fillPoly(renderer, [[cx - w, y + 0.01, cz - len], [cx + w, y + 0.01, cz - len], [cx + w, y + 0.01, cz + len], [cx - w, y + 0.01, cz + len]], col, 0.94 + 0.1 * hash2(tile.id, k + 3), 0.42 * detail * near, false);
+        }
+
+        // 3) 轮迹磨损：轮下略深、车道中部浮尘略浅
+        if (near > 0.04) {
+          for (let li = 0; li < LANES.length; li++) {
+            const laneX = LANES[li];
+            for (const off of [-1.28, 1.28]) {
+              const x0 = laneX + off - 0.36, x1 = laneX + off + 0.36;
+              this._fillPoly(renderer, [[x0, y + 0.012, tz - 8], [x1, y + 0.012, tz - 8], [x1, y + 0.012, tz + 8], [x0, y + 0.012, tz + 8]], wearC, 0.96, 0.3 * detail * near, false);
+            }
+            this._fillPoly(renderer, [[laneX - 0.42, y + 0.012, tz - 8], [laneX + 0.42, y + 0.012, tz - 8], [laneX + 0.42, y + 0.012, tz + 8], [laneX - 0.42, y + 0.012, tz + 8]], lightC, 0.86, 0.14 * detail * near, false);
           }
         }
-        // 车道虚线
+
+        // 4) 裂缝（每片瓦片至多一条，由三段折线组成）
+        if (near > 0.04 && hash2(tile.id, 17.3) < 0.62) {
+          const cSide = hash2(tile.id, 19.7) < 0.5 ? -1 : 1;
+          let cx = cSide * (2.2 + hash2(tile.id, 23.1) * 9.2);
+          let cz = tz - 6.5 + hash2(tile.id, 29.3) * 4.5;
+          for (let k = 0; k < 3; k++) {
+            const segLen = 0.9 + hash2(tile.id, k * 4.9 + 31.1) * 0.9;
+            const dx = (hash2(tile.id, k * 6.7 + 37.9) - 0.5) * 0.9;
+            const x0 = cx, x1 = cx + dx, z0 = cz, z1 = cz + segLen;
+            this._fillPoly(renderer, [[x0 - 0.045, y + 0.02, z0], [x0 + 0.045, y + 0.02, z0], [x1 + 0.035, y + 0.02, z1], [x1 - 0.035, y + 0.02, z1]], darkC, 0.72, 0.5 * detail * near, false);
+            cx = x1; cz = z1;
+          }
+        }
+
+        // 5) 车道虚线（磨损、局部掉漆）
         for (const dx of [-3.7, 3.7]) {
-          for (const dz of [-4, 4]) {
-            const z0 = tz + dz - 2.0, z1 = z0 + 4.0;
-            this._fillPoly(renderer, [[dx - 0.14, y + 0.03, z0], [dx + 0.14, y + 0.03, z0], [dx + 0.14, y + 0.03, z1], [dx - 0.14, y + 0.03, z1]], lineC, 1.0, 0.8, true);
+          for (let di = 0; di < 2; di++) {
+            const z0 = tz + (di === 0 ? -5.9 : 2.1), z1 = z0 + 3.8;
+            const wear = 0.6 + 0.18 * hash2(tile.id, dx * 1.7 + di * 3.3 + 11.1);
+            this._fillPoly(renderer, [[dx - 0.13, y + 0.03, z0], [dx + 0.13, y + 0.03, z0], [dx + 0.13, y + 0.03, z1], [dx - 0.13, y + 0.03, z1]], lineC, 0.92, wear * detail, true);
+            // 掉漆缺口
+            if (near > 0.04 && hash2(tile.id, dx * 2.3 + di * 5.9 + 17) < 0.55) {
+              const cz = z0 + 0.5 + hash2(tile.id, di * 2.1 + dx) * 2.6;
+              this._fillPoly(renderer, [[dx - 0.135, y + 0.032, cz], [dx + 0.135, y + 0.032, cz], [dx + 0.135, y + 0.032, cz + 0.35], [dx - 0.135, y + 0.032, cz + 0.35]], roadC, 1.0, 0.72 * detail * near, false);
+            }
           }
         }
-        // 内侧边线
-        const edgeLine = mixRgb(lineC, roadC, 0.45);
-        for (const sgn of [-1, 1]) {
-          const x = sgn * 11.55;
-          this._fillPoly(renderer, [[x - 0.06, y + 0.02, tz - 8], [x + 0.06, y + 0.02, tz - 8], [x + 0.06, y + 0.02, tz + 8], [x - 0.06, y + 0.02, tz + 8]], edgeLine, 0.85, 0.42, true);
+        // 6) 路侧实线（低饱和、被沙尘部分覆盖）
+        for (let si = 0; si < 2; si++) {
+          const side = si === 0 ? -1 : 1;
+          const x = side * 12.02;
+          this._fillPoly(renderer, [[x - 0.085, y + 0.02, tz - 8], [x + 0.085, y + 0.02, tz - 8], [x + 0.085, y + 0.02, tz + 8], [x - 0.085, y + 0.02, tz + 8]], lineEdge, 0.82, 0.5 * detail, true);
+        }
+
+        // 7) 靠路缘的积沙与沙舌
+        for (let si = 0; si < 2; si++) {
+          const side = si === 0 ? -1 : 1;
+          const xi = side * ROAD_HALF;
+          const xin = side * 12.15;
+          const wob = 0.18 * (hash2(tile.id, si * 3.1 + 41) - 0.5);
+          this._fillPoly(renderer, [[xi, y + 0.04, tz - 8], [xin + side * wob, y + 0.04, tz - 8], [xin - side * wob, y + 0.04, tz + 8], [xi, y + 0.04, tz + 8]], sandC, 0.98, 0.36 * detail, false);
+          if (near > 0.04 && hash2(tile.id, si * 7.3 + 43.7) < 0.7) {
+            const sz = tz - 6 + hash2(tile.id, si * 2.9 + 47.1) * 12;
+            const reach = 0.8 + hash2(tile.id, si * 4.1 + 53.3) * 1.3;
+            const half = 0.9 + hash2(tile.id, si * 6.3 + 59.9) * 0.9;
+            this._fillPoly(renderer, [[xi, y + 0.042, sz - half], [xi - side * reach, y + 0.042, sz - half * 0.35], [xi - side * reach * 0.9, y + 0.042, sz + half * 0.3], [xi, y + 0.042, sz + half]], sandC, 1.02, 0.4 * detail * near, false);
+          }
         }
       }
 
-      // 路缘石与发光边条
-      for (const side of [-1, 1]) {
+      // 8) 混凝土路缘石：内侧立面 + 分段顶面 + 接缝 + 细反光条
+      for (let si = 0; si < 2; si++) {
+        const side = si === 0 ? -1 : 1;
         const xi = side * ROAD_HALF, xo = side * ROAD_EDGE;
-        // 内侧立面
-        this._fillPoly(renderer, [[xi, 0, tz - 8], [xi, 0, tz + 8], [xi, 0.5, tz + 8], [xi, 0.5, tz - 8]], curbC, 0.64, 1, false);
-        // 顶面分段明暗（拉力赛道风格）
-        const segCount = 4, segLen = TILE_LEN / segCount;
-        const baseIdx = Math.round((tz + 4000) / segLen);
-        for (let k = 0; k < segCount; k++) {
-          const z0 = tz - 8 + k * segLen, z1 = z0 + segLen;
-          const light = (baseIdx + k) % 2 === 0;
-          this._fillPoly(renderer, [[xi, 0.5, z0], [xo, 0.5, z0], [xo, 0.5, z1], [xi, 0.5, z1]], curbC, light ? 1.06 : 0.7, 1, false);
+        this._fillPoly(renderer, [[xi, 0, tz - 8], [xi, 0, tz + 8], [xi, CURB_H, tz + 8], [xi, CURB_H, tz - 8]], curbC, 0.58, 1, false);
+        if (detail > 0.05) {
+          const segLen = 8 / 3;
+          const baseIdx = Math.round((tz - 8 + 4000) / segLen);
+          for (let k = 0; k < 3; k++) {
+            const z0 = tz - 8 + k * segLen, z1 = z0 + segLen;
+            const tone = 0.9 + 0.16 * hash01((baseIdx + k) * 1.37 + si * 5.1);
+            this._fillPoly(renderer, [[xi, CURB_H, z0], [xo, CURB_H, z0], [xo, CURB_H, z1], [xi, CURB_H, z1]], curbC, tone, 1, false);
+            // 接缝（远处省略）
+            if (near > 0.04) this._fillPoly(renderer, [[xi, CURB_H + 0.004, z0 - 0.035], [xo, CURB_H + 0.004, z0 - 0.035], [xo, CURB_H + 0.004, z0 + 0.035], [xi, CURB_H + 0.004, z0 + 0.035]], darkC, 0.9, 0.5, false);
+          }
         }
-        // 路缘发光条（顶面 + 朝路内立面）
-        const gx0 = side * 12.84, gx1 = side * 12.98;
-        this._fillPoly(renderer, [[gx0, 0.505, tz - 8], [gx1, 0.505, tz - 8], [gx1, 0.505, tz + 8], [gx0, 0.505, tz + 8]], edgeC, 1.06, 0.95, true);
-        this._fillPoly(renderer, [[gx0, 0.5, tz - 8], [gx0, 0.5, tz + 8], [gx0, 0.66, tz + 8], [gx0, 0.66, tz - 8]], edgeC, 0.92, 0.9, true);
+        // 顶部细反光条（白天为浅色标线，夜间微弱自发光）
+        const gx0 = side * 12.93, gx1 = side * 13.07;
+        this._fillPoly(renderer, [[gx0, CURB_H + 0.006, tz - 8], [gx1, CURB_H + 0.006, tz - 8], [gx1, CURB_H + 0.006, tz + 8], [gx0, CURB_H + 0.006, tz + 8]], edgeC, 0.82 + 0.2 * this.themeMix, 0.26 + 0.42 * this.themeMix, true);
       }
 
-      // 路侧信标柱（每两片瓦片一对）
-      if (tile.hasPost && fogApprox < 0.72) {
+      // 9) 路侧轮廓标（每两片瓦片一对，落在砾石路肩上）
+      if (tile.hasPost && fogApprox < 0.78) {
         for (const side of [-1, 1]) {
-          this._drawPost(renderer, side * 14.5, tz + 4, C, raw, time);
+          this._drawPost(renderer, side * 14.25, tz + 4, C, raw, time, this.themeMix);
         }
       }
     }
@@ -660,15 +908,17 @@ class World {
     const camZ = renderer.cam.z;
     for (const ch of this.chunks) {
       if (ch.z + 24 < camZ) continue;
-      if (ch.z - 24 > camZ + raw.fogFar + 24) continue;
-      renderer.submitMesh(ch.mesh, makeTranslate(0, 0, ch.z));
+      if (ch.z - 20 > camZ + raw.fogFar * 0.82) continue;
+      // 距离 LOD：近处使用高精度放样网格，远处切换为低精度轮廓
+      const farLod = ch.z - camZ > 74;
+      renderer.submitMesh(farLod ? ch.meshFar : ch.mesh, makeTranslate(0, 0, ch.z));
       for (const g of ch.glows) {
         const wz = ch.z + g.z;
-        if (wz < camZ + 1.5 || wz > camZ + raw.fogFar * 0.9) continue;
-        const pulse = 0.72 + 0.28 * Math.sin(time * 2.1 + g.phase);
+        if (wz < camZ + 1.5 || wz > camZ + raw.fogFar * 0.86) continue;
+        const pulse = 0.86 + 0.14 * Math.sin(time * 1.25 + g.phase);
         const col = pal.glow[g.c] || pal.colors[g.c];
-        const alpha = (0.1 + 0.42 * this.themeMix + 0.12 * raw.crystalPulse) * pulse;
-        renderer.addGlow(g.x, g.y, wz, g.r * (0.85 + 0.22 * pulse), col, alpha);
+        const alpha = (0.04 + 0.25 * this.themeMix + 0.05 * raw.crystalPulse) * pulse;
+        renderer.addGlow(g.x, g.y, wz, g.r * (0.82 + 0.12 * pulse), col, alpha);
       }
     }
   }
@@ -676,34 +926,59 @@ class World {
   submitGlows(renderer, time, speed) {
     const pal = this.pal, raw = pal.raw, C = pal.colors;
     const cam = renderer.cam;
+    const mix = this.themeMix;
 
-    // 发光路缘延长线
-    const edgeAlpha = 0.12 + 0.28 * Math.max(0, this.themeMix) + 0.1 * raw.edgeGlowIntensity * 0.5;
+    // 路缘反光条延伸线（细而弱）
+    const edgeAlpha = 0.05 + 0.17 * mix;
     for (const side of [-1, 1]) {
-      const x = side * 12.9;
+      const x = side * 13.0;
       const zNear = Math.max(cam.z + 2.5, -8);
-      renderer.addLine3D([x, 0.58, zNear], [x, 0.58, zNear + 150], C.edgeGlow, 0.13, edgeAlpha);
+      renderer.addLine3D([x, 0.48, zNear], [x, 0.48, zNear + 150], C.edgeGlow, 0.06, edgeAlpha);
     }
 
-    // 浮尘 / 萤火
-    if (raw.particleOpacity > 0.01) {
-      for (const p of this.dust) {
-        if (p.z < cam.z + 1.2) continue;
-        const x = p.x + Math.sin(time * 0.55 + p.ph) * 1.1;
-        const y = p.y + Math.sin(time * 0.95 + p.ph * 1.7) * 0.42;
-        const tw = 0.7 + 0.3 * Math.sin(time * 2.2 * p.sp + p.ph);
-        const r = p.s * (raw.particleSize / 0.34) * (0.8 + 0.25 * tw);
-        renderer.addGlow(x, y, p.z, r, C.particle, raw.particleOpacity * tw * 0.95);
+    // 路侧轮廓标反光片的微弱光晕
+    const postAlpha = 0.05 + 0.24 * mix;
+    if (postAlpha > 0.03) {
+      const zBase = Math.ceil((cam.z - 4) / 16) * 16 + 4;
+      for (let z = zBase; z < cam.z + Math.min(118, raw.fogFar * 0.8); z += 16) {
+        const fd = smoothstep(raw.fogFar * 0.35, raw.fogFar * 0.8, z - cam.z);
+        for (const side of [-1, 1]) {
+          renderer.addGlow(side * 14.2, 1.84, z, 0.4, C.postGlow, postAlpha * (1 - fd));
+        }
       }
     }
 
-    // 速度线
+    // 路面道钉（低亮度暖色反光）
+    const studAlpha = 0.05 + 0.25 * mix;
+    if (studAlpha > 0.03) {
+      const zBase = Math.ceil((cam.z + 3) / 8) * 8;
+      for (let z = zBase; z < cam.z + Math.min(110, raw.fogFar * 0.75); z += 8) {
+        const fd = smoothstep(raw.fogFar * 0.3, raw.fogFar * 0.75, z - cam.z);
+        for (const side of [-1, 1]) {
+          renderer.addGlow(side * 11.95, 0.06, z, 0.22, C.postGlow, studAlpha * (1 - fd));
+        }
+      }
+    }
+
+    // 浮尘 / 夜间微光粒子（缓慢漂移，低闪烁）
+    if (raw.particleOpacity > 0.01) {
+      for (const p of this.dust) {
+        if (p.z < cam.z + 1.2) continue;
+        const x = p.x + Math.sin(time * 0.34 + p.ph) * 0.95;
+        const y = p.y + Math.sin(time * 0.58 + p.ph * 1.7) * 0.3;
+        const tw = 0.84 + 0.16 * Math.sin(time * 0.85 * p.sp + p.ph);
+        const r = p.s * (raw.particleSize / 0.34) * (0.8 + 0.2 * tw);
+        renderer.addGlow(x, y, p.z, r, C.particle, raw.particleOpacity * tw * 0.8);
+      }
+    }
+
+    // 速度线（仅高速时出现，克制强度）
     const sr = speedRatio(speed);
-    if (sr > 0.16) {
-      const a = Math.pow((sr - 0.16) / 0.84, 1.5) * 0.5;
-      const lenMul = 0.7 + sr * 0.9;
+    if (sr > 0.2) {
+      const a = Math.pow((sr - 0.2) / 0.8, 1.6) * 0.3;
+      const lenMul = 0.7 + sr * 0.8;
       for (const l of this.speedLines) {
-        renderer.addLine3D([l.x, l.y, l.z], [l.x, l.y, l.z + l.len * lenMul], C.lineColor, 0.065, a);
+        renderer.addLine3D([l.x, l.y, l.z], [l.x, l.y, l.z + l.len * lenMul], C.lineColor, 0.05, a);
       }
     }
   }

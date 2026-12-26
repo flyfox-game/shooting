@@ -356,7 +356,7 @@ class UI {
     const muted = this.audio.muted;
     this.el.soundBtn.classList.toggle('is-muted', muted);
     this.el.soundBtn.setAttribute('aria-pressed', String(!muted));
-    this.el.soundBtn.title = muted ? '开启全部声音 (M)' : '关闭全部声音 (M)';
+    this.el.soundBtn.title = muted ? '恢复全部声音 (M)' : '静音 / 关闭全部声音 (M)';
     this.el.soundLabel.textContent = muted ? '音效 关' : '音效 开';
   }
 

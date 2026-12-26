@@ -472,6 +472,33 @@ test('逐光 · RIFT RUNNER 端到端验收', async (t) => {
     await b.evaluate('window.__RIFT__.clearField(); window.__RIFT__.game.monsters.length = 0; true');
   });
 
+  await t.test('峡谷净空：山峰与路侧景物不占据路面，且保留直入云霄的超高峰', async () => {
+    const scene = await b.evaluate(`(() => {
+      const R = window.__RIFT__; R.clearField(); R.freezeSpawns(true);
+      const w = R.world; const edge = 13.8;
+      let minAbsX = 1e9, archMinY = 1e9, archVerts = 0, maxTop = 0;
+      for (const c of w.chunks) {
+        const isArch = c.idx % 4 === 2;
+        let top = 0;
+        for (const key of ['mesh', 'meshFar']) {
+          const v = c[key].verts;
+          for (let i = 0; i < v.length; i += 3) {
+            const ax = Math.abs(v[i]), y = v[i + 1];
+            if (isArch) {
+              if (ax < edge) { archVerts++; if (y < archMinY) archMinY = y; }
+            } else if (ax < minAbsX) minAbsX = ax;
+            if (key === 'mesh' && y > top) top = y;
+          }
+        }
+        if (top > maxTop) maxTop = top;
+      }
+      return { minAbsX: +minAbsX.toFixed(2), archMinY: +archMinY.toFixed(2), archVerts, maxTop: +maxTop.toFixed(1), edge };
+    })()`);
+    assert.ok(scene.minAbsX >= 14.0, `非石拱区块的山体与景物都应位于路缘之外（最小 |x|=${scene.minAbsX}）`);
+    assert.ok(scene.archVerts > 0 && scene.archMinY >= 3.5, `石拱横跨路面时净空应足够（最低 y=${scene.archMinY}）`);
+    assert.ok(scene.maxTop >= 54, `应存在直入云霄的超高峰（最高峰顶 y=${scene.maxTop}）`);
+  });
+
   await t.test('随分数动态生成：高分阶段 4 秒内恐龙明显更多、更快', async () => {
     await b.navigate();
     await b.clearStorageAndReload();
@@ -519,6 +546,18 @@ test('逐光 · RIFT RUNNER 端到端验收', async (t) => {
     assert.equal(s.audio.muted, true);
     assert.equal(await b.evaluate('document.getElementById("soundBtn").getAttribute("aria-pressed")'), 'false');
     assert.equal(await b.evaluate('document.getElementById("soundLabel").textContent'), '音效 关');
+    const muteHints = await b.evaluate(`(() => ({
+      hud: document.getElementById('hudHints').textContent.replace(/\s+/g, ' '),
+      menu: document.querySelector('.control-strip').textContent.replace(/\s+/g, ' '),
+      badge: document.querySelector('#soundBtn .chip-btn__key').textContent,
+      pause: document.querySelector('#screenPause .dialog__keys').textContent.replace(/\s+/g, ' '),
+      title: document.getElementById('soundBtn').title,
+    }))()`);
+    assert.ok(/M\s*静音/.test(muteHints.hud), '游戏内操作提示应标注 M 静音：' + muteHints.hud);
+    assert.ok(/M\s*静音/.test(muteHints.menu), '主菜单操作说明应标注 M 静音：' + muteHints.menu);
+    assert.equal(muteHints.badge, 'M', '声音按钮应显示 M 快捷键角标');
+    assert.ok(/M\s*静音/.test(muteHints.pause), '暂停弹层应提示 M 静音：' + muteHints.pause);
+    assert.ok(/\(M\)/.test(muteHints.title), '声音按钮 title 应包含 (M) 快捷键');
     await b.click('#soundBtn');
     s = await b.state();
     assert.equal(s.audio.muted, false);

@@ -270,6 +270,164 @@ function primIcosa(r, color, opts = {}) {
   return { verts, faces };
 }
 
+/**
+ * 放样旋转体（平滑曲面基元）：rings 自下而上排列，每环为 { y, rx, rz?, ox?, oz?, c? }；
+ * rx 或 rz 为 0 时该环退化为极点。适合躯干、岩体、树冠等“截面渐变”的形体，用 10–14 段即可得到流畅轮廓。
+ * opts: { rot?, colorFn?(band, seg, segs), radialFn?(ring, seg, segs), top?, bottom?, topColor?, bottomColor?, e?, ds?, st? }
+ */
+function primLoft(rings, segs, color, opts = {}) {
+  const verts = [];
+  const faces = [];
+  const rot = opts.rot || 0;
+  const nR = rings.length;
+  const faceOpts = {};
+  if (opts.e) faceOpts.e = opts.e;
+  if (opts.ds) faceOpts.ds = true;
+  if (opts.st) faceOpts.st = opts.st;
+  const start = [];
+  const count = [];
+  for (let k = 0; k < nR; k++) {
+    const r = rings[k];
+    const rx = r.rx, rz = r.rz === undefined ? r.rx : r.rz;
+    start.push(verts.length / 3);
+    if (rx < 1e-5 || rz < 1e-5) {
+      verts.push(r.ox || 0, r.y, r.oz || 0);
+      count.push(1);
+    } else {
+      for (let i = 0; i < segs; i++) {
+        const a = rot + (i / segs) * TAU;
+        const m = opts.radialFn ? opts.radialFn(k, i, segs) : 1;
+        verts.push((r.ox || 0) + Math.cos(a) * rx * m, r.y, (r.oz || 0) + Math.sin(a) * rz * m);
+      }
+      count.push(segs);
+    }
+  }
+  for (let k = 0; k < nR - 1; k++) {
+    const a0 = start[k], b0 = start[k + 1], ca = count[k], cb = count[k + 1];
+    const bandC = rings[k].c || color;
+    for (let i = 0; i < segs; i++) {
+      const j = (i + 1) % segs;
+      if (ca === 1 && cb === 1) continue;
+      const c = opts.colorFn ? (opts.colorFn(k, i, segs) || bandC) : bandC;
+      let v;
+      if (ca === 1) v = [a0, b0 + j, b0 + i];
+      else if (cb === 1) v = [a0 + i, a0 + j, b0];
+      else v = [a0 + i, a0 + j, b0 + j, b0 + i];
+      faces.push(Object.assign({ v, c }, faceOpts));
+    }
+  }
+  if (count[0] > 1 && opts.bottom !== false) {
+    const cap = [];
+    for (let i = 0; i < segs; i++) cap.push(start[0] + i);
+    faces.push(Object.assign({ v: cap, c: opts.bottomColor || rings[0].c || color }, faceOpts));
+  }
+  const last = nR - 1;
+  if (count[last] > 1 && opts.top !== false) {
+    const cap = [];
+    for (let i = 0; i < segs; i++) cap.push(start[last] + i);
+    faces.push(Object.assign({ v: cap, c: opts.topColor || rings[last].c || color }, faceOpts));
+  }
+  let ox = 0, oz = 0;
+  for (const r of rings) { ox += r.ox || 0; oz += r.oz || 0; }
+  orientFaces(verts, faces, [ox / nR, (rings[0].y + rings[last].y) / 2, oz / nR]);
+  return { verts, faces };
+}
+
+/** 按参考点翻转面片绕序（参考点位于形体内部，面片法线应背离它） */
+function orientFaceToward(verts, f, refX, refY, refZ) {
+  const a = f.v[0] * 3, b = f.v[1] * 3, c = f.v[2] * 3;
+  const e1x = verts[b] - verts[a], e1y = verts[b + 1] - verts[a + 1], e1z = verts[b + 2] - verts[a + 2];
+  const e2x = verts[c] - verts[a], e2y = verts[c + 1] - verts[a + 1], e2z = verts[c + 2] - verts[a + 2];
+  const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+  let cx = 0, cy = 0, cz = 0;
+  for (const idx of f.v) { cx += verts[idx * 3]; cy += verts[idx * 3 + 1]; cz += verts[idx * 3 + 2]; }
+  const inv = 1 / f.v.length;
+  if (nx * (cx * inv - refX) + ny * (cy * inv - refY) + nz * (cz * inv - refZ) < 0) f.v.reverse();
+}
+
+/**
+ * 沿三维折线放样的椭圆截面圆管（颈部、尾巴、四肢、长喙、翼骨、石拱）：
+ * points[i] 为截面中心，radii[i] 为半径数字或 [横向半径, 纵向半径]，得到流畅的弯曲轮廓。
+ * opts: { colors?: [逐段颜色], colorFn?(band, seg, segs), capStart?, capEnd?, capColor?, e?, ds?, st? }
+ */
+function primSpine(points, radii, segs, color, opts = {}) {
+  const n = points.length;
+  const verts = [];
+  const faces = [];
+  const faceOpts = {};
+  if (opts.e) faceOpts.e = opts.e;
+  if (opts.ds) faceOpts.ds = true;
+  if (opts.st) faceOpts.st = opts.st;
+  const starts = [];
+  for (let i = 0; i < n; i++) {
+    const p = points[i];
+    const pa = points[Math.max(0, i - 1)], pb = points[Math.min(n - 1, i + 1)];
+    let tx = pb[0] - pa[0], ty = pb[1] - pa[1], tz = pb[2] - pa[2];
+    const tl = Math.hypot(tx, ty, tz) || 1;
+    tx /= tl; ty /= tl; tz /= tl;
+    // 水平切向时 side 水平、up 朝上；竖直切向时回退到固定参考轴
+    let sx, sy, sz;
+    if (Math.abs(ty) > 0.94) { sx = 1; sy = 0; sz = 0; } else { sx = tz; sy = 0; sz = -tx; }
+    const sl = Math.hypot(sx, sy, sz) || 1;
+    sx /= sl; sy /= sl; sz /= sl;
+    const ux = ty * sz - tz * sy, uy = tz * sx - tx * sz, uz = tx * sy - ty * sx;
+    starts.push(verts.length / 3);
+    const r = radii[i];
+    const rx = Array.isArray(r) ? r[0] : r;
+    const rz = Array.isArray(r) ? r[1] : r;
+    for (let k = 0; k < segs; k++) {
+      const a = (k / segs) * TAU;
+      const c = Math.cos(a) * rx, s = Math.sin(a) * rz;
+      verts.push(p[0] + sx * c + ux * s, p[1] + sy * c + uy * s, p[2] + sz * c + uz * s);
+    }
+  }
+  for (let i = 0; i < n - 1; i++) {
+    const a0 = starts[i], b0 = starts[i + 1];
+    const mx = (points[i][0] + points[i + 1][0]) * 0.5;
+    const my = (points[i][1] + points[i + 1][1]) * 0.5;
+    const mz = (points[i][2] + points[i + 1][2]) * 0.5;
+    const bandC = (opts.colors && opts.colors[i]) || color;
+    for (let k = 0; k < segs; k++) {
+      const j = (k + 1) % segs;
+      const c = opts.colorFn ? (opts.colorFn(i, k, segs) || bandC) : bandC;
+      const f = Object.assign({ v: [a0 + k, a0 + j, b0 + j, b0 + k], c }, faceOpts);
+      orientFaceToward(verts, f, mx, my, mz);
+      faces.push(f);
+    }
+  }
+  const addCap = (ringIdx, atStart) => {
+    const p = points[ringIdx];
+    const q = points[atStart ? 1 : n - 2];
+    const cIdx = verts.length / 3;
+    verts.push(p[0], p[1], p[2]);
+    const cBand = (opts.colors && opts.colors[atStart ? 0 : n - 2]) || color;
+    const c = (atStart ? opts.capColor : opts.capColorEnd) || opts.capColor || cBand;
+    // 参考点取管内邻近截面中心，使端盖法线朝向管外
+    const refX = 2 * q[0] - p[0], refY = 2 * q[1] - p[1], refZ = 2 * q[2] - p[2];
+    for (let k = 0; k < segs; k++) {
+      const j = (k + 1) % segs;
+      const f = Object.assign({ v: [cIdx, starts[ringIdx] + k, starts[ringIdx] + j], c }, faceOpts);
+      orientFaceToward(verts, f, refX, refY, refZ);
+      faces.push(f);
+    }
+  };
+  if (opts.capStart !== false) addCap(0, true);
+  if (opts.capEnd !== false) addCap(n - 1, false);
+  return { verts, faces };
+}
+
+/** 以 primLoft 生成椭球（极点 + 若干纬度环），用于眼球、岩块等圆润小体量 */
+function primEllipsoid(rx, ry, rz, lon, lat, color, opts = {}) {
+  const rings = [];
+  for (let i = 0; i <= lat; i++) {
+    const t = -Math.PI / 2 + (i / lat) * Math.PI;
+    const edge = i === 0 || i === lat;
+    const rr = Math.cos(t);
+    rings.push({ y: Math.sin(t) * ry, rx: edge ? 0 : rr * rx, rz: edge ? 0 : rr * rz });
+  }
+  return primLoft(rings, lon, color, opts);
+}
+
 /** 沿 Y 方向拉伸 XZ 平面多边形，底面 y0、顶面 y1 */
 function prismXZ(points, y0, y1, color, opts = {}) {
   const n = points.length;

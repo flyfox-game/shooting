@@ -52,7 +52,7 @@ A **3D rail-shooter runner** built with pure HTML + CSS + vanilla JavaScript: pi
 | `Space` (hold to auto-fire) or hold the left mouse button | Fire cannons; bullets travel forward along the skiff's current lane |
 | `N` or the top-right Day / Night switch | Switch between day and night modes (world, UI and music transition together) |
 | `P` / `Esc` | Pause / resume |
-| `M` or the top-right speaker button | Mute / unmute all sound |
+| `M` or the top-right sound button | Mute / unmute all sound: the button carries an `M` key badge, and the in-game hint bar, main-menu control strip and pause dialog all show `M 静音`; when muted the icon switches to a slashed speaker and turns red, and pressing again restores sound |
 | Home screen `←` `→` or `1` `2` `3` | Switch difficulty (Easy / Medium / Hard) |
 | `Enter` | Start game on home screen; resume on pause screen; "Play Again" on game-over screen |
 | Top-right GitHub icon | Open the project repository in a new tab <https://github.com/flyfox-game/shooting.git> |
@@ -79,6 +79,9 @@ The pause and game-over screens provide buttons for "Resume", "Restart", "Back t
 | 13 | Distinct, realistic cue sounds for hitting monsters / energy packs / obstacles | Three independent multi-layer Web Audio designs: flesh rip + screech, rising crystal bells + shimmering harmonics, sub-bass impact + metallic clang + debris (see [Audio Design](#audio-design)) |
 | Added | Monsters changed to dinosaurs, both walking and flying | Raptor (walking runner), T-Rex (walking heavy), Pterosaur (flying, flapping wings); HUD, copy, bestiary and tests updated together |
 | Added | `tank-war` style: open the HTML directly with no extra dependencies | Classic scripts + Canvas 2D + Web Audio; double-click `index.html` to play; `standalone.html` is a fully inlined single file; zero third-party runtime dependencies |
+| Added | More realistic dinosaurs and canyon road, less cartoon animation | Natural countershaded palettes, three-joint legs, segmented tails and two-piece wing membranes with wing bones; smooth lofted strata peaks, rounded boulders, gravel shoulders and patched / cracked / sand-drifted asphalt; neon strips, spawn rings and bounce scaling replaced by dust puffs and restrained joint motion |
+| Added | Mute-mode toggle key | `M` toggles mute for all sound on any screen; the top-right sound button carries an `M` badge, and the HUD hint bar, menu control strip and pause dialog all label `M 静音` |
+| Added | Rugged, steep peaks on both sides — some towering into the sky — without occupying the road | Mountain walls on each side now consist of two staggered, road-elongated rows (2 peaks per side per chunk) that overlap deeply with no gaps; heights are raised by half over the original ranges (front row 15–24.75, back row 24.75–36) and occasional 54–81 sky-piercing giants are added; all use smooth lofted silhouettes and every peak and roadside prop stays outside the road edge |
 
 ## Gameplay Rules
 
@@ -126,28 +129,38 @@ Accelerating speeds up world scroll, raises FOV and engine pitch, and adds speed
 
 ## Dinosaur Bestiary and Star Cores
 
-All dinosaurs are assembled procedurally from basic geometric primitives (prisms, pyramids, octahedra, icosahedra and custom extruded polygons) and charge at the player facing `-Z`:
+All dinosaurs are assembled procedurally from smooth lofted primitives (`primSpine` elliptical-section tubes, `primLoft` surfaces of revolution and `primEllipsoid` blobs) plus a few pyramids and octahedra: torso, neck, skull and snout, tail and limbs are mostly continuous lofted bodies with rounded, flowing silhouettes, shaded with countershading (dark dorsal line, pale belly) and natural markings. All charge at the player facing `-Z`:
 
 | Dinosaur | Type | Look and animation | Hit radius / half-depth | Speed modifier | Spawn weight |
 | --- | --- | --- | --- | --- | --- |
-| **Raptor** `raptor` | Walking · fast | Emerald body, signal-orange back stripes and head crest, pale belly; alternating bipedal strides, swinging tail, opening jaw, glowing yellow eyes | 1.20 / 1.20 | +1.8 | T1: 62%; T2–T3: 48%; T4+: 42% |
-| **Pterosaur** `ptera` | Flying · weaving | Rose-red wing membranes, golden-orange swept-back crest, ivory long beak, dangling hind legs; wings flap up and down, body bobs in the air, weaves sideways on a sine path; cyan-yellow glowing eyes | 1.25 / 1.05 | +0.4 | T1: 38%; T2–T3: 34%; T4+: 33% |
-| **T-Rex** `rex` | Walking · heavy | Indigo giant body, orange dorsal plates, pale belly, huge jaws with teeth and the iconic tiny forearms; heavy stomping steps, swinging tail, gaping jaw | 1.55 / 1.35 | -2.4 | Not at T1; T2–T3: 18%; T4+: 25% |
+| **Raptor** `raptor` | Walking · fast | Olive-green body with dark saddle stripes, pale belly (countershading), smoothly tapering snout with fine teeth, low rust head quills, tucked arms with claws; torso, neck, skull and snout, tail and limbs are continuous lofts; hip–knee–ankle three-joint legs with foot-plant compensation, knees and ankles flexing as it runs with a slight bob and forward lean, segmented tail trailing and jaw opening subtly; 547 faces / 8 moving parts | 1.20 / 1.20 | +1.8 | T1: 62%; T2–T3: 48%; T4+: 42% |
+| **Pterosaur** `ptera` | Flying · weaving | Russet wing membranes with dark tips and pale undersides (trailing edges are deep curves fitted by multi-segment polylines), wing bones built as rounded tubes, swept-back bony crest, long toothless keratin beak, dangling hind legs and short tail; two-piece wings held in a gently arched dihedral that flex only slowly, gliding sideways on a sine path and banking into turns with lateral speed; 355 faces / 4 moving wing panels + body | 1.25 / 1.05 | +0.4 | T1: 38%; T2–T3: 34%; T4+: 33% |
+| **T-Rex** `rex` | Walking · heavy | Charcoal-blue heavy body, pale belly and lower jaw, rust back bands and low rounded dorsal scutes, thick neck, one-piece lofted skull and upper snout, teeth in both jaws and the iconic tiny forearms; hip–knee–ankle three-joint legs taking heavy strides, restrained body bob, jaw opening in a slow breathing rhythm and a segmented tail making small balancing swings; 624 faces / 8 moving parts | 1.55 / 1.35 | -2.4 | Not at T1; T2–T3: 18%; T4+: 25% |
 
 - **Star Core**: a golden icosahedron core + cyan rotating wireframe cage + two tilted gyroscope rings + four orbiting satellites + a vertical light beam. When a wave spawns it picks a random lane (among the dinosaurs) and weaves slightly while approaching.
+- **Entrances and motion tone**: dinosaurs no longer arrive through a portal or ring — a few low-saturation dust puffs rise instead, and they grow smoothly from 0.9× to full size over 0.55 s. Strides and flight stay deliberately restrained: no bounce scaling, constant eye flares or exaggerated swings.
 - Destroyed dinosaurs merely clear the way; missed ones pass you by — but the next one may not be so forgiving.
 
 ## Day / Night Modes and Visual Design
 
-The visual direction is **"canyon rally telemetry × retro sci-fi poster"**: scorched terracotta, bone white and signal orange by day, against deep indigo, ion cyan and starlight gold by night. The large oblique Chinese logotype **逐光** sits over a horizontally sliced retro sun disc; the left side is a poster-style hero, the right side is left to the live 3D canyon.
+The visual direction is **"natural desert canyon × restrained telemetry UI"**: by day, low-saturation sandstone ochre, grey-blue sky and warm dust haze; by night, deep indigo rock under cold blue moonlight, with only small, faint points from cyan / rust crystals and reflectors. The large oblique Chinese logotype **逐光** still sits over a horizontally sliced retro sun disc; the left side is a poster-style hero, the right side is left to the live 3D canyon.
 
 | Element | Day | Night |
 | --- | --- | --- |
-| Sky | Teal-blue zenith → apricot horizon, 3D sun and warm clouds, distant mesa silhouettes | Deep indigo sky, twinkling stars, ringed moon with craters, magenta horizon band |
-| Canyon and crystals | Terracotta walls, dune highlights, cyan/orange crystals | Deep blue-violet walls, glowing cyan/pink crystal clusters (breathing halos and floating fireflies) |
-| Road | Warm grey surface, white dashed lane lines, striped curbs, orange edge strips and roadside beacons | Basalt road, cyan glowing lane lines, neon-cyan curbs, glowing dust motes |
+| Sky | Grey-blue zenith → warm apricot dust haze at the horizon, soft sun halo, faint warm clouds and layered distant mesa silhouettes | Deep indigo sky, sparse slowly twinkling stars, cold white ringed moon with craters, a dim horizon haze band |
+| Canyon and crystals | Both sides of the road form a continuous wall of steep peaks (mesas, buttes, spires and crags; lower in front, taller behind, elongated along the road and deeply overlapping): rounded strata bands of talus skirt → dark cliff → raised pale ledge → mid sandstone → pale cap rock, with occasional 54–81 sky-piercing giants; rounded boulders, shrubs, small cyan / ochre crystal clusters with a faint brightness breathing, and gravel shoulders along the roadside; the arch is built from a continuous lofted rock tube and cap rocks | Deep blue-violet rock with strata still readable, giant peak silhouettes rising into the night sky, low-emissive cyan / pink clusters, a few slow-drifting dust motes and fireflies |
+| Road | Grey-brown asphalt (segment tone shifts, old and new patches, hairline cracks, wheel-track wear, lane-centre dust), worn and chipped lane dashes and edge lines, sand drifted against the curbs and sand tongues, jointed concrete barrier curbs, a thin reflector strip, slim delineator posts and gravel shoulders | Cold grey-blue asphalt with the same surface detail; the curb reflector strip, post reflectors and road studs pick up low warm highlights |
 | Lumen Skiff | Bone-white hull, signal-orange trim, cyan canopy, orange-gold thrusters | Same silhouette turns blue-grey under cold light; canopy and thrusters turn ion cyan |
 | UI accent | Signal orange `#ff6b2c` | Ion cyan `#3ee6ff` |
+
+To reduce the cartoon feel, scenery and dinosaurs share one restrained treatment: the constant glow balls of chunky lamp posts, neon curb faces, the full-length glowing road edge line and spawn rings are gone; crystals, dust, reflectors and speed lines all run at lower brightness and gentler flicker; dinosaurs move only through low-amplitude, slow analytic joint motion.
+
+**Peak shape and road clearance**:
+
+- **Count and layout**: each canyon chunk places only 2 peaks per side (1 back row + 1 front row), staggered every 22 units along the road; mountains are elongated along the road (z radius ×1.9–2.0) while staying narrow and steep across it, so front and back rows, and adjacent chunks, overlap deeply (more than 12 units) into a continuous, tightly packed mountain wall with no gaps and no low peaks.
+- **Height**: based on the original ranges (far mesas 15–23, secondary mesas 8–14) and raised by half — back row 24.75–36, front row 15–24.75; with a 36% chance per side a slender giant of 54–81 rises further back as a spire or crag, its summit passing the far ridges and clouds into the sky.
+- **Shape and lines**: each peak picks one of four smooth lofted profiles — flat-topped mesa, lower butte, slender spire or pointed crag (9–11 segments near, 5–6 far, with 2–3 radial lobes and a slight lean); steep towers and strata bands are all continuous surfaces.
+- **Never on the road**: mountains are not yawed as a whole, so their long axis always follows the road; the front row sits at x = 26.2–28.0 so every vertex of every mountain, boulder, shrub and crystal stays outside the road edge (|x| = 13.8; measured minimum |x| ≈ 14.5). The natural arch only passes overhead and keeps clearance over the road surface.
 
 Interface details:
 
@@ -197,10 +210,11 @@ The project uses **no Three.js or any other 3D library**; instead it implements 
 - **Visibility and shading**: back-face culling (normal dot view vector); world normals + hemispheric ambient + directional Lambert shading; emissive faces (eyes, crystals, warning lights) skip lighting; linear fog blended smoothly by depth.
 - **Painter's algorithm**: every frame gathers all visible polygons from scenery, dinosaurs, obstacles, energy packs, the player and debris, sorts them far-to-near by average camera depth and fills them; near faces are stroked to hide anti-aliasing seams.
 - **Additive glow pass**: directional halos, thruster flames, muzzle flashes, tracers, shockwave rings, the energy wireframe, crystal and beacon glows are drawn in the same depth-sorted additive pass; radial glows use quantized-color cached 64×64 textures via `drawImage` to avoid creating gradients every frame.
-- **Direct-draw layers**: sky (gradient, sun/moon with ring, stars, clouds, procedural mesa silhouettes, horizon haze) → dunes → road (segment shading, tire wear, lane dashes, striped curbs, glowing edge strips, beacons) → shadow decals → sorted solid pass → additive pass.
-- **World loop**: 22 road tiles + 8 canyon chunks (44 units each, containing boulders, spires, flat-topped mesas, glowing crystals, dunes and a rock arch every fourth chunk) recycle over a 352-unit span; geometry is generated once at startup with deterministic seeds.
-- **Dinosaur and energy animation**: dinosaurs consist of 2–4 moving parts (jaw, tail, legs or wings) whose joints and root transforms are evaluated analytically over time; energy packs use multi-axis rotation matrices and sampled 3D rings.
-- **Performance**: roughly 1,000–2,000 visible faces in a full scene; on high-DPI screens the render scale is capped (≤1.5, or ≤1.25 on screens wider than 1600 px); roughly 50–60 FPS on a typical desktop and in headless Edge tests.
+- **Direct-draw layers**: sky (gradient, sun/moon with ring, stars, clouds, procedural mesa silhouettes, horizon haze) → ground (gravel shoulder, outer slope, canyon floor, dune highlights / dry washes, shoulder pebbles) → road (asphalt segment tones, patches, wheel-track wear, cracked polylines, worn and chipped lane dashes and edge lines, drifted sand and sand tongues, concrete curb slabs / joints / thin reflector strip, slim delineator posts) → shadow decals → sorted solid pass → additive pass. Fine road details fade out with distance (LOD) and only the base surface, markings and curbs are drawn far away.
+- **Smooth geometry primitives**: alongside prisms, pyramids, octahedra and icosahedra, three lofting primitives are available — `primLoft` (a surface of revolution from elliptical rings along Y, supporting poles, radial lobes via `radialFn` and per-face colouring via `colorFn`), `primSpine` (an elliptical-section tube lofted along a 3D polyline for curved necks, tails, limbs, beaks and the arch tube, with end caps only where visible) and `primEllipsoid` (a latitudinal lofted ellipsoid for eyes, boulders and foot pads).
+- **World loop**: 22 road tiles + 8 canyon chunks (44 units each) recycle over a 352-unit span; geometry is generated once at startup with deterministic seeds. Each canyon chunk places 2 smooth lofted peaks per side (back row H 24.75–36, front row H 15–24.75, staggered by 22 units and elongated to overlap; a 36% chance of an extra 54–81 giant), plus 1 main boulder + 2 small stones, 2 shrubs, crystal clusters (72% chance), dune and wash decals and 5 shoulder pebbles; every fourth chunk adds a rock arch built from a 20-point continuous lofted tube (12 points in the far mesh) and 5 lofted cap rocks. Every chunk builds both a detailed near mesh and a lightweight far mesh (near 522–933 faces, far 164–320, averaging 661 / 216): once a chunk centre is more than 74 units from the camera the far mesh is used, and chunks beyond 82% of the fog distance are skipped entirely.
+- **Dinosaur and energy animation**: the Raptor and T-Rex each consist of 8 moving parts (a lofted jaw, a segmented tail, and lofted hip / knee / ankle tubes for both legs); the leg solver drives knee and ankle angles from a foot-plant target and lifts the foot with the gait. The Pterosaur has 4 moving wing panels (inner + outer per side, with deep curved trailing edges fitted by polylines and rounded wing bones) that flex slowly and bank into turns. Torso, neck, skull and snout and tail are continuous `primSpine` lofts; countershading is applied per band by `colorFn` from the cross-section direction. All joints are evaluated analytically over time (face counts: Raptor 547, Pterosaur 355, T-Rex 624); energy packs use multi-axis rotation matrices and sampled 3D rings.
+- **Performance**: with near/far chunk LOD and far-chunk culling, a cruising road scene draws roughly 700–950 visible faces and runs at about 45–59 FPS in headless Edge (software rasteriser, 1440×900); an extreme Hard wave with 16 dinosaurs on screen peaks around 3,200 faces at about 30 FPS (faster on desktop browsers with GPU-accelerated Canvas). On high-DPI screens the render scale is capped (≤1.5, or ≤1.25 on screens wider than 1600 px).
 
 ## File Structure and Architecture
 
@@ -222,9 +236,9 @@ shooting/
 ├── src/                       # Development sources (numeric order = concatenation order)
 │   ├── 00-config.js           # Constants, difficulties, dynamic threat, physics step, themes
 │   ├── 10-audio.js            # Web Audio synth, adaptive soundtrack, ambience and all SFX
-│   ├── 20-render.js           # Math, primitive builders, software 3D renderer
-│   ├── 30-models.js           # Palette builder, player/dinosaur/energy/obstacle models, submit helpers
-│   ├── 40-world.js            # Sky, canyon chunks, road, dunes, dust, speed lines, glows
+│   ├── 20-render.js           # Math, basic and smooth lofted primitives, software 3D renderer
+│   ├── 30-models.js           # Palette builder, smooth lofted dinosaurs, player/energy/obstacle models, submit helpers
+│   ├── 40-world.js            # Sky, smooth lofted peaks and arch (near/far LOD), road, shoulders, dust, speed lines, glows
 │   ├── 50-effects.js          # Particle pools, shockwave rings, 3D debris, combined FX
 │   ├── 60-game.js             # State machine, spawners, collisions, scoring, camera, render submit
 │   ├── 70-ui.js               # DOM/HUD sync, keyboard/mouse/touch input, UI callbacks
@@ -262,11 +276,12 @@ The tests launch a headless browser through the DevTools protocol and open `file
 4. Starting a game, audio unlock and live output level, `←→` steering and bounds, `↑↓` speed changes and limits;
 5. Hitting dinosaurs for +10, misses on other lanes, Star Core +100, obstacle collision −20, invulnerability frames and lane-change dodging, and separate sound-effect records;
 6. Dinosaur bestiary (walking Raptor / T-Rex, flying Pterosaur) and random Star Cores mixed into waves;
-7. Actual spawn counts, dinosaur speeds and threat levels compared between low and high score over the same time window;
-8. Pause/resume (keyboard and buttons), frozen time, `M` and button mute;
-9. Dinosaur contact ending the run, result data, new records, background music continuing, `Enter` restart, and best score/preferences persisting across reloads;
-10. `standalone.html` running independently;
-11. No uncaught runtime exceptions throughout.
+7. Canyon clearance: every mountain and roadside prop in non-arch chunks lies outside the road edge (minimum |x| ≥ 14.0), the arch keeps clearance over the road, and peaks of at least 54 units exist;
+8. Actual spawn counts, dinosaur speeds and threat levels compared between low and high score over the same time window;
+9. Pause/resume (keyboard and buttons), frozen time, `M` key and button mute, plus the `M 静音` labels in the HUD, main menu and pause dialog and the `M` badge on the sound button;
+10. Dinosaur contact ending the run, result data, new records, background music continuing, `Enter` restart, and best score/preferences persisting across reloads;
+11. `standalone.html` running independently;
+12. No uncaught runtime exceptions throughout.
 
 ## Local Data and How to Clear It
 

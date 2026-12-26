@@ -198,16 +198,27 @@ class Effects {
   }
 
   spawnPortal(pos, theme = 'monster') {
-    const y = pos.y === undefined ? 1.6 : pos.y;
+    if (theme === 'energy') {
+      // 星核出现时保留醒目的金色/青色闪烁与扩散环，保证玩法可读性
+      const y = pos.y === undefined ? 2.0 : pos.y;
+      this.burst({ x: pos.x, y, z: pos.z }, {
+        count: 10,
+        colors: ['#ffd166', '#5cf2ff', '#fff3c4'],
+        speedMin: 1.2, speedMax: 3.6, sizeMin: 0.22, sizeMax: 0.5, lifeMin: 0.3, lifeMax: 0.6,
+        gravity: -1.0, drag: 2.2, up: 1.0, radius: 0.7,
+      });
+      this.ring({ x: pos.x, y, z: pos.z }, {
+        color: '#ffd166', startScale: 0.5, endScale: 3.2, life: 0.42, width: 0.08,
+      });
+      return;
+    }
+    // 恐龙现身：只在路面扬起一小团沙尘，不再使用夸张的紫色传送门特效
+    const y = pos.y === undefined ? 0.2 : pos.y;
     this.burst({ x: pos.x, y, z: pos.z }, {
-      count: 12,
-      colors: theme === 'energy' ? ['#ffd166', '#5cf2ff'] : ['#b865ff', '#ff4d9a'],
-      speedMin: 1.5, speedMax: 4.5, sizeMin: 0.24, sizeMax: 0.6, lifeMin: 0.3, lifeMax: 0.6,
-      gravity: -1.2, drag: 2.2, up: 1.2, radius: 0.8,
-    });
-    this.ring({ x: pos.x, y, z: pos.z }, {
-      color: theme === 'energy' ? '#ffd166' : '#c26bff',
-      startScale: 0.5, endScale: theme === 'energy' ? 3.6 : 2.6, life: 0.45, width: 0.1,
+      count: 6,
+      colors: ['#b7a084', '#a38a6f', '#cbb79d'],
+      speedMin: 0.6, speedMax: 1.8, sizeMin: 0.24, sizeMax: 0.48, lifeMin: 0.45, lifeMax: 0.85,
+      gravity: 0.25, drag: 2.6, up: 0.5, radius: 0.7, alpha: 0.32,
     });
   }
 

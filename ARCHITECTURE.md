@@ -1,7 +1,7 @@
 # 逐光 · RIFT RUNNER — Architecture Design Document
 
-> Document version: 1.0  
-> Code covered: `index.html` (294 lines), `styles.css` (2,226 lines, build output), `game.js` (5,767 lines, build output), `standalone.html` (single-file build); development sources live in `src/` (9 script modules totalling 5,740 lines plus 2,225 lines of stylesheet source, about 7,960 lines); `tests/game.test.mjs` (632 lines), `tools/build.mjs` (69 lines)  
+> Document version: 1.1  
+> Code covered: `index.html` (299 lines), `styles.css` (2,251 lines, build output), `game.js` (6,415 lines, build output), `standalone.html` (single-file build, 8,968 lines); development sources live in `src/` (9 script modules totalling 6,388 lines plus 2,250 lines of stylesheet source, about 8,638 lines); `tests/game.test.mjs` (671 lines), `tools/build.mjs` (69 lines)  
 > Language: English | [简体中文](./ARCHITECTURE.zh-CN.md)
 
 ---
@@ -28,9 +28,12 @@ Build a **3D rail-shooter runner** in pure HTML, CSS and vanilla JavaScript that
 | An existing `tank-war` project as the implementation model | Keep the “native scripts + Canvas + Web Audio + Node built-in tests driving a local browser” approach and file organisation; on top of that add a source concatenation tool, a single-file build and a fuller end-to-end suite |
 | “3D view” rather than 2D fake perspective | A custom lightweight software 3D pipeline: real camera basis vectors, perspective projection, near-plane clipping, back-face culling, world-normal lighting, linear fog, painter's sorting and a depth-sorted additive glow pass. Every entity is described by 3D meshes and transform matrices |
 | Dinosaurs must include walking and flying kinds | The bestiary is fixed to `raptor` (walk), `rex` (walk) and `ptera` (fly). Each species has its own hit radius, speed modifier, spawn weight, root height and animated parts; `MONSTER_INFO.kind` marks `walk` / `fly` |
+| Dinosaurs, peaks and road must look realistic with smooth lines | Three smooth lofting primitives (`primLoft / primSpine / primEllipsoid`) build continuous elliptical-section bodies for dinosaur torsos, necks, skulls, tails and limbs and the arch tube; peaks are 9–11-segment lofted solids elongated along the road; natural low-saturation countershading and sandstone strata replace neon strips, spawn rings, bounce scaling and exaggerated swings |
+| Peaks must be contiguous and varied, some piercing the sky, never on the road | 2 peaks per side per chunk (1 back + 1 front, staggered every 22 units along z), elongated along the road (`zs = 1.9–2.0`) so they overlap deeply; heights raised by half over the original ranges (front 15–24.75, back 24.75–36) with a 36% chance of a 54–81 giant; mountains are never yawed and the front row sits at x ≥ 26.2, keeping every peak and prop vertex outside the road edge (|x| = 13.8) |
+| Mute mode needs a toggle key | `M` toggles mute for all sound on any screen; the top-right sound button carries an `M` badge, and the HUD hint bar, main menu control strip and pause dialog all label `M 静音` |
 | Difficulty must adapt dynamically to the score | Every spawn parameter is a pure function of `(difficulty, score)`: every 120 points raise the threat tier by 1 (up to 9 levels), and wave size, speed, interval, alive cap and obstacle interval all scale continuously. `game.params` is refreshed every frame |
 | Sound must span the whole flow and cues must differ | A single `AudioEngine` owns separate music, SFX and ambience buses; music reads the day/night mood at each bar; pause only ducks music without stopping the scheduler; mute acts on master gain; the three hit cues use completely different synthesis recipes |
-| Animation quality and performance must coexist | About 1,000–2,000 faces per full scene; glows use a quantised-colour cache of 64×64 sprites; render scale caps at 1.5 / 1.25 depending on screen; faces deep in fog, off-screen or sub-pixel are culled; hidden bottom faces of prisms and pyramids are omitted at build time |
+| Animation quality and performance must coexist | About 700–950 visible faces while cruising, around 3,200 at the peak of an extreme Hard wave; canyon chunks ship near / far LOD meshes; glows use a quantised-colour cache of 64×64 sprites; render scale caps at 1.5 / 1.25 depending on screen; faces deep in fog, off-screen or sub-pixel are culled; lofted tubes keep end caps only where visible |
 | Testable and reproducible | All logic is exposed through `window.__RIFT__`; tests use Node.js 22+ built-in `node:test`, `fetch` and `WebSocket` to speak the DevTools protocol to a local Edge / Chrome and open the `file://` page directly |
 
 ### 1.3 Requirements Traceability Matrix
@@ -42,16 +45,19 @@ Build a **3D rail-shooter runner** in pure HTML, CSS and vanilla JavaScript that
 | 3. Up / down accelerate / decelerate | `stepPlayerPhysics`, `src/60-game.js` (engine sound, camera FOV), `src/70-ui.js` (speed panel, speed vignette) | Group 4: acceleration / deceleration, max 44, min 17, HUD readout |
 | 4. 3D view of movement and shooting | `src/20-render.js` (`Renderer3D`), `src/30-models.js`, `src/40-world.js`, `src/50-effects.js` | Visual screenshots, no page errors, `renderer.stats` |
 | 5. Three difficulties with increasing pressure | `DIFFICULTIES`, `getSpawnParams`, `src/70-ui.js` (difficulty cards and summary) | Group 3: menu interaction and monotonic parameters |
-| 6. Dinosaur contact ends the run | `src/60-game.js` (`_updateMonsters`, `_triggerGameOver`, `updateDying`), `src/70-ui.js` (`onDying`, `showGameOver`) | Group 9: `dying → gameover`, result copy |
+| 6. Dinosaur contact ends the run | `src/60-game.js` (`_updateMonsters`, `_triggerGameOver`, `updateDying`), `src/70-ui.js` (`onDying`, `showGameOver`) | Group 10: `dying → gameover`, result copy |
 | 7. Each hit on a monster gives +10 | `src/60-game.js` (`_fire`, `_updateBullets`, `_destroyMonster`), `src/70-ui.js` (`onScoreChange`) | Group 5: +10 hit, off-lane miss, kill counter |
 | 8. Obstacles and −20 penalty | `src/60-game.js` (`_spawnObstacleRow`, `_updateObstacles`), `src/30-models.js` (two obstacle models) | Group 5: −20 collision, invulnerability frames, lane-change dodge |
 | 9. Initial score 100 | `START_SCORE`, `Game.startGame` | Groups 1 and 4 |
 | 10. Random Star Core, +100 | `src/60-game.js` (`_maybeSpawnEnergy`, `_spawnEnergy`, `_collectEnergy`), `src/30-models.js` (`submitEnergy`) | Group 5: +100 core; Group 6: core mixed into waves |
-| 11. Dynamic spawning from score | `getThreat`, `getSpawnParams`, `rollWaveSize`, `_updateSpawning`, `_spawnWave` | Group 3 pure functions; Group 7 actual 4-second spawn comparison |
-| 12. Background sound throughout | `src/10-audio.js` (`startMusic`, `startAmbience`, `setEngine`, `setPaused`, `setPlaying`), `src/70-ui.js` (unlock on first interaction) | Group 4 output level; Group 9 game-over continuity and scheduler progress |
+| 11. Dynamic spawning from score | `getThreat`, `getSpawnParams`, `rollWaveSize`, `_updateSpawning`, `_spawnWave` | Group 3 pure functions; Group 8 actual 4-second spawn comparison |
+| 12. Background sound throughout | `src/10-audio.js` (`startMusic`, `startAmbience`, `setEngine`, `setPaused`, `setPlaying`), `src/70-ui.js` (unlock on first interaction) | Group 4 output level; Group 10 game-over continuity and scheduler progress |
 | 13. Three distinct realistic cue sounds | `playHitMonster`, `playHitEnergy`, `playHitObstacle` (`src/10-audio.js`) | Group 5: independent SFX records; debug log `audio.sfxLog` |
 | Added: dinosaurs (walking + flying) | `MONSTER_INFO`, `rollMonsterType`, `buildRaptorModel`, `buildPteraModel`, `buildRexModel` | Group 6: bestiary, `kind`, spawn pool |
-| Added: `tank-war` style direct-open, zero dependencies | Classic-script artifacts, embedded fonts, `tools/build.mjs`, `standalone.html` | Group 1: no external resources; Group 10: single-file build runs independently |
+| Added: `tank-war` style direct-open, zero dependencies | Classic-script artifacts, embedded fonts, `tools/build.mjs`, `standalone.html` | Group 1: no external resources; Group 11: single-file build runs independently |
+| Added: realistic dinosaurs / canyon road and smooth lines | `src/20-render.js` (`primLoft / primSpine / primEllipsoid`), `src/30-models.js` (three lofted dinosaurs, `countershade`), `src/40-world.js` (`addMountain`, `addRockArch`, `drawGround`, `drawRoad`), `src/00-config.js` (`THEMES`) | Visual screenshots, face counts and zero runtime errors |
+| Added: halved contiguous peaks, +50% height, sky-piercing giants, never on the road | `src/40-world.js` (`rows` and giant logic in `buildSceneryChunk`, `zs` elongation and zero yaw in `addMountain`), near/far LOD submission | Group 7: non-arch chunks min \|x\| ≥ 14.0, arch road clearance, a peak ≥ 54 exists |
+| Added: mute toggle key `M` | `src/70-ui.js` (`KeyM` in `onKeyDown`, `toggleSound`, `updateSoundUI`), `index.html` (HUD / menu / pause hints and the button's `M` badge) | Group 9: `M` mute plus all four hint labels |
 
 ---
 
@@ -149,12 +155,12 @@ src/00-config.js ─┐
 src/10-audio.js  ─┤
 src/20-render.js ─┤
 src/30-models.js ─┤   tools/build.mjs (Node built-ins only)
-src/40-world.js  ─┼──────────────────────────────────────► game.js (202.7 KB, classic script + IIFE)
+src/40-world.js  ─┼──────────────────────────────────────► game.js (238.0 KB, classic script + IIFE)
 src/50-effects.js─┤                                           ▲
 src/60-game.js   ─┤                                           │ inline
-src/70-ui.js     ─┤   src/styles.css + assets/fonts/*.woff2 ─► styles.css (303.9 KB, fonts as base64)
+src/70-ui.js     ─┤   src/styles.css + assets/fonts/*.woff2 ─► styles.css (305.4 KB, fonts as base64)
 src/80-main.js   ─┘                                           │
-index.html ──────────────────────────────────────────────────┴─► standalone.html (522.7 KB, fully inlined)
+index.html ──────────────────────────────────────────────────┴─► standalone.html (560.8 KB, fully inlined)
 ```
 
 - The build script lists scripts in `src/` matching `/^\d+-.*\.js$/` in sorted order, trims each, joins them with separator comments, and wraps everything in `(function () { 'use strict'; … })();` with a banner at the top.
@@ -244,12 +250,12 @@ Spawn weights: `tier < 1` gives Raptor 62 / Pterosaur 38; `1 ≤ tier < 3` gives
 
 ### 3.5 Day / Night `THEMES` and Palette Construction
 
-`THEMES.day` and `THEMES.night` each define 20 base colours and 20+ scalars (fog near/far, cloud amount, star and moon opacity, particle size/opacity, crystal glow, beacon intensity, etc.). `buildPalette(mix)` in `src/30-models.js` is the only place that interpolates a theme into a render palette:
+`THEMES.day` and `THEMES.night` each define natural low-saturation colours for sky, fog, strata cliffs (`cliffDark / cliffNear / cliffMid / cliffPale / cliffFar`), talus, ground, gravel, scrub, road, curb, reflectors, particles and clouds, plus scalars such as fog near/far, cloud amount, star and moon opacity, particle size/opacity, crystal glow and reflector intensity. `buildPalette(mix)` in `src/30-models.js` is the only place that interpolates a theme into a render palette:
 
 - linearly interpolates per channel across `PALETTE_KEYS` and the entity colour table (`ENTITY_COLORS`: player, dinosaurs, Star Core, obstacles, bullets, etc.);
-- brightens crystals additionally (×1.22 at night);
-- derives visual sun/moon direction `sunDir` and lighting direction `lightDir` (day `[-0.45, 0.74, -0.5]` → night `[0.36, 0.68, -0.62]`, normalised);
-- outputs shading parameters: `lightInt` 0.74→0.54, `lightColor`, `ambSky`, `ambGround`; `fog` and fog near/far come from the theme;
+- brightens crystals additionally (×1.12 at night, keeping natural mineral tones);
+- derives visual sun/moon direction `sunDir` and lighting direction `lightDir` (day `[-0.5, 0.68, -0.54]` → night `[0.34, 0.62, -0.68]`, normalised: low warm sun from the front-left on high, cold moonlight from the front-right at night);
+- outputs shading parameters: `lightInt` 0.76→0.54, `lightColor` (day `[1, 0.9, 0.78]` → night `[0.64, 0.75, 1]`), `ambSky` (`[0.5, 0.54, 0.62]` → `[0.33, 0.38, 0.6]`), `ambGround` (`[0.34, 0.27, 0.22]` → `[0.11, 0.1, 0.21]`); `fog` and fog near/far come from the theme;
 - outputs `raw` scalars (`starOpacity`, `moonOpacity`, `cloudOpacity`, `particleOpacity`, `postGlowIntensity`, etc.) and a `glow` colour shortcut table.
 
 The palette is rebuilt only while `themeMix` changes (during a transition); otherwise the same object is reused.
@@ -371,8 +377,8 @@ if obstacleTimer <= 0:
 | Entity | Update | Collision / trigger test |
 | --- | --- | --- |
 | Player | `stepPlayerPhysics`: lateral `vx += (dir × 14 - vx) × (1 - e^{-11dt})`, position clamped to ±10.6; `↑` accelerates at 15/s², `↓` decelerates at 19/s², clamped 17–44; `invuln` decrements; `accelSm` smoothed exponentially | After an obstacle hit: `invuln = 1.1`, `speed = max(17, speed - 5)` |
-| Raptor / T-Rex | `z -= (player.speed + m.speed) × dt`; `scale = easeOutBack(min(1, age / 0.28))` | `hd = halfDepth × 0.82`; `m.z - hd ≤ 1.2 && m.z + hd ≥ -0.45` and `|m.x - p.x| < 1.45 + (rex ? 0.28 : 0)` → `_triggerGameOver` |
-| Pterosaur | as above, with `x = clamp(baseX + sin(2.2t + phase) × 0.85, ±10.6)`; `faceYaw` leans slightly with lateral velocity | as above (no extra radius) |
+| Raptor / T-Rex | `z -= (player.speed + m.speed) × dt`; `scale = 0.9 + 0.1 × smoothstep(0, 0.55, min(1, age / 0.55))` (no bounce scaling; grows smoothly from 0.9× to 1.0× in 0.55 s) | `hd = halfDepth × 0.82`; `m.z - hd ≤ 1.2 && m.z + hd ≥ -0.45` and `|m.x - p.x| < 1.45 + (rex ? 0.28 : 0)` → `_triggerGameOver` |
+| Pterosaur | as above, with `x = clamp(baseX + sin(2.2t + phase) × 0.85, ±10.6)`; lateral velocity `swayV = cos(2.2t + phase) × sway × 2.2` gives a target yaw `clamp(swayV × 0.16, ±0.36)` smoothed exponentially (`1 - e^{-3.2dt}`) into `faceYaw` (banking into turns) | as above (no extra radius) |
 | Star Core | `z -= (player.speed + 1.6) × dt`; `x = baseX + 0.45 sin(1.6t + phase)` | not collected by contact — must be shot; recycles past `DESPAWN_Z` |
 | Obstacle | `z -= player.speed × dt` | if `invuln ≤ 0` and `o.z - halfDepth ≤ 1.2 && o.z + halfDepth ≥ -0.7` and `|o.x - p.x| < 2.0 + 0.62 - 0.08 = 2.54` → −20 points, 1.1 s invulnerability, −5 speed, remove obstacle, crash FX and SFX; while `invuln > 0` neither collision nor near-miss is evaluated |
 | Obstacle near miss | — | when not hit and `|dx| < halfWidth + 2.4`, mark `missed`; once `o.z + halfDepth < -0.9` and not yet whooshed, play `playNearMiss` |
@@ -452,7 +458,11 @@ mesh = {
 - `MeshBuilder.add(mesh, T, colorOverride, faceOpts)` transforms child vertices by `T`, merges them into one mesh and remaps face indices; `buildMerged(fn)` builds composite models.
 - `orientFaces(verts, faces, center)` flips winding whenever the face normal points toward the convex body's centre, keeping back-face culling correct.
 - Primitive builders: `primBox` (6 faces, per-face colours), `primFrustum` (n-sided truncated prism; a top radius of 0.0001 yields a cone; no bottom face by default), `primPyramid` (n-sided pyramid; no bottom face by default), `primOcta` (gem-like octahedron), `primIcosa` (icosahedron with three-axis scale and alternating `altColor`), `prismXZ` (XZ polygon extruded along Y, used for the hull and wing membranes).
-- Omitting bottom faces by default is a deliberate optimisation: every prism and pyramid is seated in a body or the ground, so its bottom is never visible.
+- Smooth lofting primitives (added for realism):
+  - `primLoft(rings, segs, color, opts)`: a surface of revolution from elliptical rings stacked along Y. A ring `{ y, rx, rz?, ox?, oz?, c? }` with `rx / rz = 0` collapses to a pole; `colorFn(band, seg, segs)` colours faces individually (countershading and stripes) and `radialFn(ring, seg, segs)` scales each vertex radially (erosion lobes on peaks); `orientFaces` fixes winding around the ring centre. Peaks, arch cap rocks and shrub cones all use it.
+  - `primSpine(points, radii, segs, color, opts)`: an elliptical-section tube lofted along a 3D polyline, with `radii[i]` giving lateral / vertical radii. Each centre builds a stable cross-section frame from the tangent (upright for horizontal tangents, a fixed fallback axis for vertical ones); each face is oriented outward relative to its band midpoint (`orientFaceToward`); `colors` / `colorFn` colour per band and per face; `capStart / capEnd` add triangle-fan caps by default and can be disabled when an end is buried in the torso or a neighbouring part. Dinosaur torsos, necks, skulls and snouts, tails, limbs, claws, wing bones and the arch tube all use it.
+  - `primEllipsoid(rx, ry, rz, lon, lat, color, opts)`: a latitudinal ellipsoid (two poles plus latitude rings, built on `primLoft`) for eyes, foot pads and rounded boulders.
+- Omitting bottom faces and hidden end caps by default is a deliberate optimisation: cross-sections seated in a body or the ground are never visible, and only visible ends keep caps.
 
 ### 5.3 `Renderer3D` Main Flow
 
@@ -491,49 +501,57 @@ mesh = {
 - Draws the sky vertical gradient (zenith → mid blend → horizon → glow), the below-horizon base, a horizon light band (`bandColor`, `bandStrength`), then stars (190, with 12% bright stars carrying cross flares and three colour temperatures, each with its own twinkle phase).
 - Sun and moon share one sky track `pal.sunDir`: daytime draws a radial halo + warm disc; night-time draws a blue-violet halo + two tilted elliptical rings + a moon face with 5 craters. `moonOpacity` is both the moon's opacity and the sun's `1 - moonOpacity`, so the two bodies swap continuously at the same position.
 - Five cloud groups (5 sky directions × 5 radial-gradient puffs each) interpolate colour and opacity with the theme and drift slowly sideways.
-- Distant mesa silhouettes use two precomputed ridge sets (`ridgeFar` 9 bumps, `ridgeNear` 10 bumps, span 1500, flat-top profiles built from up-slope/plateau/down-slope `smoothstep`s) with parallax from camera yaw and lateral position, finished with a horizon haze band.
+- Distant mesa silhouettes use two precomputed ridge sets (`ridgeFar` 12 bumps, `ridgeNear` 14 bumps, span 1500, flat-top profiles built from up-slope/plateau/down-slope `smoothstep`s, with more varied heights and widths than the first version) sampled every 5 px for smooth outlines, with parallax from camera yaw and lateral position, finished with a horizon haze band.
 
-**Ground (`drawGround`)**: each of the 8 chunks is split into two 22-unit ground polygons (left and right, `y = -0.42`) plus two dune highlight quads per side; fogged colour is computed with `smoothstep`.
+**Ground (`drawGround`)**: each of the 8 chunks is split into two 22-unit ground polygons. Per side, from the road outwards, these are a gravel shoulder (x 13.8–16.4, `y = -0.1`), an outer shoulder slope (16.4 → 19.6, `y` dropping from -0.1 to -0.42) and the canyon floor (19.6 → 130), each with hash-driven tonal variation; on top sit two dune highlight / dry-wash decals per side and 5 shoulder pebbles (height follows the shoulder or slope by x). `_fillPoly` blends toward fog with `smoothstep(fogNear, fogFar, z)`.
 
 **Road (`drawRoad`)**:
 
-- The 22 tiles are processed in descending `z`; each spans `±12.9` across and 16 deep, split into two 8-unit sub-quads alternating tiny brightness steps (`1.0 / 1.035`).
-- Detail level follows fog: when `fogApprox < 0.82`, six tire-wear strips (semi-transparent), four lane dashes (`x = ±3.7`, 4 long) and two inner edge lines are drawn; beacon posts appear only on alternating tiles and when `fogApprox < 0.72`.
-- Curbs on both sides: inner face + 4 top segments alternating light/dark; the glowing strip is layered on the curb top and inner face (`edgeGlow`, emissive fog factor 0.82).
-- Beacon posts: `_drawBoxDirect` draws base, slender pole and glowing cap, plus a breathing halo (`sin(3.1t + px × 0.7)`); halo colour follows the theme.
+- The 22 tiles are processed in descending `z`; each carries a stable `id`, spans `±12.9` across and 16 deep, and is split into two 8-unit sub-quads with subtle tone and warm/cool shifts driven by `hash2(gid, …)`.
+- Details use two LOD levels: the base layer draws while `fogApprox < 0.92` (lane dashes with chipped gaps, edge lines, drifted sand strips and sand tongues along the curbs, jointed curb slabs and the thin reflector strip); near-only details are gated by `near = 1 - smoothstep(64, 132, depth)` (up to 2 old/new asphalt patches, wheel-track wear and lane-centre dust for 3 lanes, three-segment crack polylines, curb joints and sand tongues) and are dropped far away to cut fill calls.
+- Lane dashes sit at `x = ±3.7` (two 3.8-long dashes per 8-unit span, worn opacity 0.60–0.78 by hash, emissive fog 0.82) with asphalt-coloured chips on some dashes; edge lines sit at `x = ±12.02`; drifted sand strips (≈ 0.75 wide) and random sand tongues overlay the markings.
+- Concrete barrier curbs are 0.42 high: an inner face + three top slabs per 8 units with hash tones and joints + a thin top reflector strip (`edgeGlow`, `mul = 0.82 + 0.2 × themeMix`, alpha `0.26 + 0.42 × themeMix`, emissive fog 0.82).
+- Slim delineator posts (`_drawPost`) are drawn only on alternating tiles and when `fogApprox < 0.78`, standing on the gravel shoulder at `x = ±14.25`: a concrete plinth, slender shaft, collar band, cap and a forward-facing reflector panel (`e = 1`), with a faint halo only at night (`themeMix`). The old chunky lamp posts, constant glow balls, striped curbs and neon edge strips are gone.
 
 ### 5.5 World Loop and Recycling
 
 | Object | Initial `z` | Recycle threshold | Step | Notes |
 | --- | --- | --- | --- | --- |
 | Road tiles (`tiles`) | `-24 + i × 16`, `i = 0..21` | `z < -32` | `+352` | Even-indexed tiles carry beacon posts; 22 is even, so parity is preserved after recycling |
-| Canyon chunks (`chunks`) | `-22 + i × 44`, `i = 0..7` | `z < -45` | `+352` | Each chunk's geometry is generated once at startup with `mulberry32(9109 + idx × 7717)` and keeps its `idx` when recycled, giving a 352-unit pattern period |
+| Canyon chunks (`chunks`) | `-22 + i × 44`, `i = 0..7` | `z < -45` | `+352` | Each chunk is generated once at startup with `mulberry32(9109 + idx × 7717)` and keeps its `idx` when recycled, giving a 352-unit pattern period; each builds both a near and a far mesh (`mesh` / `meshFar`) |
 | Dust (`dust`, 64 particles) | `x ∈ [-23, 23]`, `y ∈ [0.5, 12.5]`, `z ∈ [-8, 88]` | `z < -9.5` | `+100..106` | Drifts back at 0.22× world speed and falls slowly; drawn with `sin` drift and twinkle |
 | Speed lines (40) | sides `x ∈ ±[5.5, 20.5]` | `z < -9` | `+84..92` | Opacity grows as a 1.5-power curve once `speedRatio > 0.16`, capped at 0.5 |
 
-**Canyon chunk content** (randomised per side):
+**Canyon chunk content** (randomised per side; every vertex lies outside the road edge `|x| = 13.8`):
 
-- 3–4 near boulders: icosahedra scaled 0.9–2.6, alternating `cliffNear` / `cliffMid` faces.
-- 2–3 crystal clusters at `x = ±[15.0, 19.4]`, each 2–3 octahedral shards (height 0.55–1.1 × cluster height), self-emissive (`e = 1`), with one glow anchor per cluster (radius 1.35–2.4 by height).
-- 2–3 mid spires: 5-sided frustums 8–18 high, 55% chance of a smaller side spire.
-- 2 far flat-topped mesas: 6-sided two-tier frustums, `cliffFar`, no bottom faces.
-- 2 dune highlight decorations (consumed by `drawGround`).
-- When `idx % 4 === 2` (chunks 2 and 6) a rock arch spans the canyon: 9 rock boxes arranged along an elliptical semicircle `(rx = 16.9, ry = 13.8)`, each rotated around Z by `θ` to align with the tangent, overlapping adjacent boxes by about 1.7 units to form a low-poly rock arch.
+- 2 smooth lofted peaks per side (`addMountain`; silhouette drawn from flat-topped `mesa`, lower `butte`, slender `spire` and pointed `crag`; near profiles carry 7–9 colour bands, far profiles 5–7):
+  - Back row, 1 peak: `x = ±(31 + rng × 5.5)`, height 24.75–36, lateral radius R 6.6–8.0, elongated along z with `zs = 1.9`, z centre in the middle of the chunk (±0.7 jitter), 11 segments near / 6 far;
+  - Front row, 1 peak: `x = ±(26.2 + rng × 1.8)`, height 15–24.75, R 5.4–6.4, `zs = 2.0`, z centre on the chunk boundary (`-22 ± 0.7`), 9 segments near / 5 far, interlocking with the next chunk's back-row peak;
+  - Along one side a peak appears every 22 units alternating front, back, front, back…; the z radii of adjacent peaks sum to more than 22, so front and back rows and adjacent chunks overlap by more than 12 units into a continuous wall; height ranges are the original ranges (far mesas 15–23, secondary mesas 8–14) raised by 50%, and no low peaks exist;
+  - Mountains are never yawed as a whole (`yaw = 0`), so the elongated long axis always follows the road; lean `leanK` is 0.22 (mesa / butte) or 0.3 (spire / crag), and even with radial lobes the innermost front-row vertex stays beyond x ≈ 14.5;
+  - With a 36% chance an extra sky-piercing giant is placed further back: `x = ±(42 + rng × 9)`, R 5.6–8.0, height 54–81, spire (72%) or crag (28%), 10 segments near / 6 far, its summit able to pass clouds and far ridges;
+  - Near and far peaks share position, size and style but use separate random seeds for colours, lobes and lean;
+- 1 main boulder + 2 small stones (`addBoulder`: `primEllipsoid` 7×4 / 5×3 with radial perturbation; main boulder at `x = ±[17.0, 20.2]`);
+- 2 shrubs (`addShrub`: 2 four-segment, two-band branch cones each, at `x = ±[14.9, 16.9]`, near mesh only);
+- 72% chance of a crystal cluster (`x = ±[15.0, 15.9]`, two emissive octahedral shards, `e = 1`, one glow anchor; only one shard in the far mesh);
+- 2 dune / wash decals and 5 shoulder pebbles (position and colour data only, consumed by `drawGround`);
+- When `idx % 4 === 2` (chunks 2 and 6) a natural rock arch spans the canyon (`addRockArch`): 20 centre points along the ellipse `(rx = 18.5, ry = 13.0, baseY = -1.1)` (12 in the far mesh) are lofted with `primSpine` into a 10-segment elliptical tube (6 far), depth radius 2.65–3.4 and in-plane half-thickness 1.55–2.7 (thicker at the feet), coloured along the arch in strata bands; 5 lofted cap rocks (3 far) sit on the crown and shoulders. The feet land at |x| ≈ 15.8, outside the road edge, and the span keeps clearance above the road.
+- **LOD submission**: `submitScenery` skips chunks with `ch.z - 20 > camZ + fogFar × 0.82`; otherwise it submits `meshFar` when `ch.z - camZ > 74` and `mesh` near the camera. One chunk is 522–933 faces near (661 on average) and 164–320 far (216 on average).
 
 ### 5.6 Model Inventory
 
-| Model | Raw face count (after hidden-bottom removal) | Root height / size | Moving parts and animation | Glow points |
+| Model | Faces (visible end caps kept) | Root height / size | Moving parts and animation | Glow points |
 | --- | --- | --- | --- | --- |
-| Player skiff `player` | 201 | hovers at `y ≈ 1.22`; nose `+Z` 2.75, tail -1.75 | whole-body bank / yaw / pitch driven by pose; flames and muzzles are extra additive layers from `_submitEntities` | dual engine flames and muzzle flashes (submitted every frame) |
-| Raptor `raptor` | 198 (114 body + 4 parts) | `rootY = 1.08`; head at `-Z`, tail reaches `+Z` ≈ 2.7 | jaw opening (`sin(9t)`), tail sway (`sin(5.2t)`), alternating strides (`sin(10.5t ± π) × 0.62`); root bob `0.07 sin(10.5t)`, roll `0.045 sin(5.2t)` | two yellow eye glows (radius 0.5) |
-| Pterosaur `ptera` | 127 (73 body + two wings 54) | `rootY = 2.60`; wingspan ≈ 5.8 | wing flap (`sin(5.8t) × 0.42` plus slight yaw), root bob `0.17 sin(3.4t)`, roll `0.06 sin(2.9t)` | two yellow eye glows (radius 0.46) |
-| T-Rex `rex` | 228 (118 body + 4 parts) | `rootY = 1.24`; tail tip `z ≈ +4.1`, head top `y ≈ 3.2` | jaw opening (`sin(3.8t)` 0.16–0.31 rad), tail sway (`sin(3.2t) × 0.22`), heavy steps (`sin(4.8t) × 0.42`); root bob `0.08 sin(4.8t)`, roll `0.05 sin(2.4t)` | two amber eye glows (radius 0.56) |
+| Player skiff `player` | 201 | hovers at `y ≈ 1.22`; nose `+Z` 2.75, tail -1.75 | whole-body bank / yaw / pitch driven by pose; flames and muzzles are extra glows submitted in `_submitEntities` | twin thruster flames and muzzle flashes (submitted per frame) |
+| Raptor `raptor` | 547 (277 body + 8 parts, 270) | `rootY = 1.03`; head at `-Z` (snout tip z ≈ -2.2), tail reaches `+Z` ≈ 2.9; torso, neck, skull and snout, tail and limbs are continuous `primSpine` lofts | jaw (`sin(1.5t)`, 0.035–0.065 rad), tail (`sin(2.4t) × 0.05`), hip / knee / ankle three-joint legs (stride 5.8, hip ±0.44, foot-plant 0.28); root bob `0.018 sin(11.6t)`, roll `0.01 sin(2.9t)`, lean `-0.03 + 0.006 sin(11.6t)` | amber eye glows (radius 0.2, `a = 0.12 × (0.72 + 0.78 × mix)`) |
+| Pterosaur `ptera` | 355 (239 body + 4 wing panels, 116) | `rootY = 2.55`; wingspan ≈ 4.6; curved trailing edges fitted by polylines, wing bones as rounded `primSpine` tubes | inner-wing dihedral `0.22 + 0.045 sin(1.7t)`, outer relative `-0.05 + 0.06 sin(1.7t - 0.65)` (slow flex only), banking `-faceYaw × 0.7` while weaving; root bob `0.07 sin(1.5t)`, roll `0.018 sin(1.1t)`, pitch `0.018 sin(1.3t)` | amber eye glows (radius 0.22, `a = 0.12`) |
+| T-Rex `rex` | 624 (318 body + 8 parts, 306) | `rootY = 0.67`; head at `-Z` (snout tip z ≈ -2.6), tail tip `z ≈ +3.8`, head top `y ≈ 2.3` | slow jaw opening (0.045–0.09 rad), tail (`sin(1.5t) × 0.035`), hip / knee / ankle three-joint legs (stride 3.2, hip ±0.34, foot lift 0.22); root bob `0.02 sin(6.4t)`, roll `0.01 sin(1.6t)`, pitch `-0.015 + 0.007 sin(6.4t)` | amber eye glows (radius 0.25, `a = 0.12`) |
 | Star Core `energyCore` | 20 (icosahedron) | floats at `y = 1.95 + 0.2 sin(2.6t)` | core spin (Y 2.4 / X 0.9); 4 octahedral satellites orbit at radius 1.4 (`1.8t`) | layered gold + cyan glows, two tilted gyroscope rings (28-segment circles), an 8-edge rotating octahedron wireframe, a two-layer light beam and a top glow |
 | Rock barricade `rock` | 106 | blocks ≈ 4.0 wide, ≈ 4.9 high | static; beacon pulse | 2 warning-light glows + hazard-striped bumper facing the camera (`hazard` face) |
 | Steel pylon `pylon` | 108 | blocks ≈ 4.0 wide, ≈ 3.8 high | static; beacon pulse | 3 warning-light glows + hazard stripes wrapped on post collars and cross beam |
 | Debris `getDebrisMesh` | 8 (octahedron) | cached per colour (one mesh per colour) | parabolic flight, ground bounce, spin and scale driven by `Effects` | — |
 
-> All dinosaurs share one body mesh per species; instances only store lightweight state (position, speed, phase, scale). Each frame `submitMonster` evaluates `part.T(t)` for local part transforms and composes them with `mulT(rootT, localT)`. Initial scale is 0.02; over 0.28 s it pops in with `easeOutBack` and a slight overshoot.
+> All dinosaurs of a species share one set of rigid meshes; instances only store lightweight state (position, speed, phase, scale). Each frame `submitMonster` computes `rootT = makeT(x, rootY + bob, z, pitch, faceYaw, roll, scale)` and submits every part with `mulT(rootT, part.T(t))`: 8 moving parts for Raptor and T-Rex (jaw, tail, and hip / knee / ankle for both legs) and 4 wing panels for Pterosaur (inner + outer per side). Torsos, necks, skulls and snouts, tails and limbs are continuous `primSpine` lofts; `countershade(side, back, belly, …)` builds countershading and saddle stripes from cross-section direction and selected bands. Lofted tubes keep end caps only where visible, and small parts (claws, quills, scutes, toes) use 4–6 segment sections. On spawn a dinosaur grows smoothly from 0.9× to 1.0× over 0.55 s (`smoothstep`) and raises only 6 low-saturation dust particles; Star Cores still pop with `easeOutBack`.
 
 ### 5.7 Effects System (`src/50-effects.js`)
 
@@ -543,7 +561,7 @@ mesh = {
 | Shockwave rings `rings` | 18 | start/end radius, life, delay, colour, width, flat (ground) or camera-facing (built from the camera's `right/up`) | `circlePoints` builds a 28-segment world polyline → `addPolyline3D` |
 | Debris `debrisPool` | 40 | position, velocity, random angular velocity, gravity 22, bounce at `y = 0.24` with decay, scale fade over the last 0.35 s | octahedron mesh looked up by colour and submitted to the solid pass with a full `makeT` |
 
-Preset combos: `monsterHit` (18 + 6 pink/orange/purple/white sparks + shockwave ring + 3 green-toned dinosaur debris chunks), `energyHit` (24 + 12 gold/cyan/white particles + three delayed rings), `obstacleHit` (24 orange/brown sparks + 2 rings + 10 rock chunks + 3 gold chunks), `spawnPortal` (12 rising particles + expanding ring), `playerExplosion` (44 five-colour sparks + 3 rings + 12 hull chunks + 6 orange trim chunks), `bulletImpact` (7 sparks).
+Preset combos: `monsterHit` (18 + 6 pink/orange/purple/white sparks + shockwave ring + 3 green-toned dinosaur debris chunks), `energyHit` (24 + 12 gold/cyan/white particles + three delayed rings), `obstacleHit` (24 orange/brown sparks + 2 rings + 10 rock chunks + 3 gold chunks), `spawnPortal` (a dinosaur entrance raises only 6 low-saturation dust puffs at alpha 0.32 with no ring; Star Cores keep 10 gold / cyan sparkles and a gold ring), `playerExplosion` (44 five-colour sparks + 3 rings + 12 hull chunks + 6 orange trim chunks), `bulletImpact` (7 sparks).
 
 Continuous emitters: engine exhaust emits one particle per nozzle every 0.07 s (`follow = 1`, backward speed 8–20); bullet trails emit one particle with 22% probability per bullet per frame; Star Cores emit one gold or cyan sparkle every 0.085 s.
 
@@ -551,16 +569,19 @@ Continuous emitters: engine exhaust emits one particle per nozzle every 0.07 s (
 
 | Scene | Faces entering the solid pass | Measured on headless Edge (1440×900, software raster) |
 | --- | --- | --- |
-| Main menu (no entities) | scenery only, ≈ 600–700 | ≈ 60 FPS |
-| Regular gameplay (4–8 dinosaurs + obstacles + core) | ≈ 1,000–1,600 | `drawMs ≈ 6–9 ms`, ≈ 50–60 FPS |
-| Synthetic stress test (12 mixed dinosaurs) | ≈ 1,900–2,000 | `drawMs ≈ 10–15 ms`, ≈ 35–50 FPS (headless, no GPU) |
+| Main menu / cruising (no or few entities) | scenery ≈ 600–950 | ≈ 45–59 FPS, `drawMs ≈ 8–11 ms` |
+| Regular gameplay (4–8 dinosaurs + obstacles + core) | ≈ 1,200–2,000 | ≈ 35–50 FPS |
+| Peak wave (Hard, 16 dinosaurs on screen, score 2200+) | ≈ 2,000 on average, ≈ 3,200 peak | `drawMs ≈ 17–20 ms`, ≈ 30 FPS (headless, no GPU; faster with GPU-accelerated Canvas) |
 
 Main optimisations:
 
+- **Canyon LOD**: every chunk builds a detailed near mesh and a lightweight far mesh (near 522–933 faces, 661 on average; far 164–320, 216 on average). Chunks whose centre is more than 74 units from the camera switch to the far mesh, and chunks beyond 82% of the fog distance are skipped. The far mesh keeps every peak and the main boulder; only small stones, shrubs and spires are near-only;
+- **Model face budget**: lofted tubes cap only visible ends and small parts use 4–6 segment sections; dinosaurs are 355–624 faces each; props stay rounded but lean (7×4 ellipsoid for the main boulder, 5×3 stones, 4-segment shrub cones);
+- **Road distance LOD**: patches, wheel wear, cracks, paint chips, sand tongues and curb joints draw only when `near > 0.04` (inside roughly 64–132 units); far tiles keep asphalt tone, lane markings, curbs and reflectors;
 - directional glows use cached, colour-quantised sprites (no per-frame `createRadialGradient`);
 - `submitMesh` uses growable `Float64Array` scratch buffers and `Math.sqrt` instead of `Math.hypot`;
-- deep-fog, off-screen and sub-pixel faces are culled; far road tiles drop decorations by `fogApprox`;
-- hidden bottom faces are omitted at build time; dinosaur bodies are merged into one mesh and only 2–4 dynamic part meshes remain;
+- deep-fog, off-screen and sub-pixel faces are culled; near faces are stroked with their own fill colour to hide anti-aliasing seams;
+- hidden bottom faces are omitted at build time; each dinosaur is a merged body plus 4–8 dynamic part meshes;
 - high-DPI render scale caps at 1.5 (1.25 when wider than 1600 px); DOM HUD only writes changed fields (see the `last` cache in 7.3).
 
 ---
@@ -655,7 +676,7 @@ Main optimisations:
 
 ### 7.2 Keyboard Dispatch Table
 
-Every keydown first calls `audio.unlock()` on `window`; `Ctrl/Meta/Alt` combinations are ignored. `N` (day/night) and `M` (mute) work in every state.
+Every keydown first calls `audio.unlock()` on `window`; `Ctrl/Meta/Alt` combinations are ignored. `N` (day/night) and `M` (mute) work in every state (holding `M` triggers only once). `toggleSound` updates the top-right button (`M` badge, slashed-speaker icon, `aria-pressed`, `title` and “音效 开 / 关”) and shows a toast; the HUD hint bar, the main-menu control strip and the pause dialog all label `M 静音` / `M 静音 / 恢复声音`.
 
 | State | Keys | Behaviour |
 | --- | --- | --- |
@@ -752,9 +773,9 @@ Every keydown first calls `audio.unlock()` on `window`; `Ctrl/Meta/Alt` combinat
 | Step | Description | Output |
 | --- | --- | --- |
 | 1 | List files in `src/` matching `/^\d+-.*\.js$/`, sort by name → `00-config … 80-main`; add separator comments and trim each file | merged body |
-| 2 | Prepend a 7-line banner and wrap in `(function () { 'use strict'; … })();` | `game.js` (about 203 KB, 5,767 lines) |
-| 3 | Read `src/styles.css` and replace 5 font placeholders with base64 Data URIs of `assets/fonts/*.woff2` | `styles.css` (about 304 KB, 2,177 lines) |
-| 4 | Read `index.html`, inline `<style>` and `<script>`, replace `<title>` with the single-file title | `standalone.html` (about 523 KB, 8,236 lines) |
+| 2 | Prepend a 7-line banner and wrap in `(function () { 'use strict'; … })();` | `game.js` (about 238 KB, 6,415 lines) |
+| 3 | Read `src/styles.css` and replace 5 font placeholders with base64 Data URIs of `assets/fonts/*.woff2` | `styles.css` (about 305 KB, 2,251 lines) |
+| 4 | Read `index.html`, inline `<style>` and `<script>`, replace `<title>` with the single-file title | `standalone.html` (about 561 KB, 8,968 lines) |
 
 The script imports only `node:fs`, `node:path` and `node:url` and depends on no npm package. Sizes drift slightly with file headers and the font subset.
 
@@ -800,13 +821,14 @@ Helpers: `waitFor(expression, timeout)` polling; `navigate / reload / clearStora
 | 4. Start and arrow keys | Start flow, audio, movement, bounds, speed | `Enter` → `playing`, score 100, `audio.level > 0.0005`; right > 2.2, left moves back, bounds ±10.6; `↑` speeds up, `↓` slows down, max 44, min 17; HUD km/h equals `17 × 7.2` |
 | 5. Shooting, scoring, SFX | +10, off-lane, +100, −20, invulnerability, lane change, SFX log | Raptor kill → `kills=1`, +10, `sfxLog` contains `fire` and `hitMonster`; other lane no score; core +100 and `hitEnergy`; obstacle −20 and `hitObstacle` isolated from other SFX entries; second obstacle during invulnerability costs nothing; after lane change the obstacle leaves and `hits` stays unchanged |
 | 6. Bestiary and core mixing | Three species config, spawn pool, core spawned with waves | Names and `kind` of `raptor/ptera/rex`; 300 samples contain all three; deterministic `_spawnWave(3)` yields 3 dinosaurs + 1 core, wave contains both `raptor` and `ptera` |
-| 7. Actual dynamic spawning | Low vs high score over the same 4 seconds | On Hard, 4-second spawn count at 100 points `low`, at 1300 points `high ≥ 1.4 × low`; top speed among surviving dinosaurs `high > low + 3`; `high.tier > low.tier` |
-| 8. Pause and mute | Keyboard / button pause, freeze, mute | `P` → `paused`, overlay visible, `audio.paused`, `elapsed` unchanged for 350 ms, button label becomes “继续”; `P` and button resume; `M` and button toggle mute and update `aria-pressed` / “音效 关” |
-| 9. Death, results and persistence | Death sequence, result fields, music continuity, restart, best score, persistence across reload | Spawned Pterosaur touch goes `dying → gameover` with `gameOver` SFX; title “任务终止”, cause contains “翼龙”, final score rolls to 345, new-record tag shown and best 345; game-over screen keeps `audio.state === 'running'`, `level > 0.0005`, `step` changes after 700 ms; `Enter` restarts at 100; a second lower-scoring death shows no new record; Back to Hangar shows 345; after `reload()` difficulty, best score, card best and active state persist |
-| 10. Single-file build | Independence of `standalone.html` | No external stylesheet link or script `src`, inline CSS and JS present, fonts available; `Enter` starts `playing` at 100 with audio running |
-| 11. Exception check | No uncaught exceptions throughout | `pageErrors` is empty |
+| 7. Canyon clearance and giants | Peaks and roadside props never on the road, arch clearance, sky-piercing peaks exist | Across near / far meshes of all 8 chunks: non-arch chunks (\`idx % 4 !== 2\`) have minimum \|x\| ≥ 14.0; arch-chunk vertices inside the road edge have y ≥ 3.5; the tallest near-mesh summit y ≥ 54 |
+| 8. Actual dynamic spawning | Low vs high score over the same 4 seconds | On Hard, 4-second spawn count at 100 points `low`, at 1300 points `high ≥ 1.4 × low`; top speed among surviving dinosaurs `high > low + 3`; `high.tier > low.tier` |
+| 9. Pause and mute | Keyboard / button pause, freeze, mute and shortcut hints | `P` → `paused`, overlay visible, `audio.paused`, `elapsed` unchanged for 350 ms, button label becomes “继续”; `P` and button resume; `M` and button toggle mute and update `aria-pressed` / “音效 关”; HUD hints, menu control strip and pause dialog contain `M 静音`, the sound button has an `M` badge and its `title` contains `(M)` |
+| 10. Death, results and persistence | Death sequence, result fields, music continuity, restart, best score, persistence across reload | Spawned Pterosaur touch goes `dying → gameover` with `gameOver` SFX; title “任务终止”, cause contains “翼龙”, final score rolls to 345, new-record tag shown and best 345; game-over screen keeps `audio.state === 'running'`, `level > 0.0005`, `step` changes after 700 ms; `Enter` restarts at 100; a second lower-scoring death shows no new record; Back to Hangar shows 345; after `reload()` difficulty, best score, card best and active state persist |
+| 11. Single-file build | Independence of `standalone.html` | No external stylesheet link or script `src`, inline CSS and JS present, fonts available; `Enter` starts `playing` at 100 with audio running |
+| 12. Exception check | No uncaught exceptions throughout | `pageErrors` is empty |
 
-Most recent run (Windows 10, Node.js v26.15.1, headless Edge): **12 passed, 0 failed, about 52–54 seconds**.
+Most recent run (Windows 10, Node.js v26.15.1, headless Edge): **13 passed, 0 failed, about 48–56 seconds**.
 
 ### 10.3 Manual Verification Supplement
 

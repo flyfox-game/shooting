@@ -4,11 +4,13 @@
 
 const PALETTE_KEYS = [
   'skyZenith', 'skyHorizon', 'skyGround', 'skyGlow', 'bandColor', 'sunColor',
-  'fog', 'cliffNear', 'cliffMid', 'cliffFar', 'ground', 'road', 'roadLine',
-  'curb', 'edgeGlow', 'post', 'postGlow', 'particle', 'lineColor', 'cloudColor',
+  'fog', 'cliffDark', 'cliffNear', 'cliffMid', 'cliffPale', 'cliffFar',
+  'talus', 'ground', 'gravel', 'scrub', 'scrubDry',
+  'road', 'roadLine', 'curb', 'edgeGlow', 'post', 'postGlow',
+  'particle', 'lineColor', 'cloudColor', 'crystalA', 'crystalB',
 ];
 
-// 实体材质：白天 / 黑夜两种取值（多数保持稳定，发光体在夜间提亮）
+// 实体材质：白天 / 黑夜两种取值（自然、低饱和的写实基调；夜间在冷月光下略提亮）
 const ENTITY_COLORS = {
   hull: ['#f3e8d4', '#f3e8d4'],
   hullDark: ['#27232f', '#1e2038'],
@@ -19,26 +21,28 @@ const ENTITY_COLORS = {
   flame: ['#ffb145', '#58e7ff'],
   flameCore: ['#fff3cf', '#e6fcff'],
 
-  // 恐龙：迅猛龙（绿+橙纹）、翼龙（玫红+金冠）、霸王龙（靛紫+橙脊）
-  raptorBody: ['#3faf6a', '#39d98f'],
-  raptorDark: ['#1f7a4e', '#1a8f6a'],
-  raptorStripe: ['#ff9f1c', '#ffc14d'],
-  raptorBelly: ['#e8e2ae', '#c9f2c4'],
-  raptorEye: ['#ffe14a', '#fff07a'],
+  // 恐龙：自然保护色 —— 迅猛龙（橄榄绿 + 锈褐斑纹）、翼龙（赤褐翼膜 + 骨质头冠）、霸王龙（炭灰 + 浅腹 + 锈色背纹）
+  raptorBody: ['#6e7a46', '#5d9478'],
+  raptorDark: ['#49522f', '#3d6b5c'],
+  raptorBelly: ['#c8ba8f', '#a8c1b7'],
+  raptorStripe: ['#8a5b2e', '#a26a3c'],
+  raptorEye: ['#d7a42c', '#efc055'],
 
-  pteraBody: ['#c23a76', '#e24a9a'],
-  pteraWing: ['#ff5f8f', '#ff77b8'],
-  pteraWingDark: ['#7a235f', '#7c2c86'],
-  pteraCrest: ['#ffb03b', '#ffd166'],
-  pteraBeak: ['#f3e3c2', '#ece6ff'],
-  pteraEye: ['#ffe14a', '#fff5a0'],
+  pteraBody: ['#7a4a44', '#7b5b88'],
+  pteraWing: ['#a25c4c', '#8d6ba9'],
+  pteraWingTip: ['#5f3934', '#51417a'],
+  pteraWingInner: ['#c5906a', '#b08db9'],
+  pteraBelly: ['#c9b593', '#a9b4c8'],
+  pteraCrest: ['#c9a56b', '#cbb89a'],
+  pteraBeak: ['#d8c7a4', '#cfc6de'],
+  pteraEye: ['#d7a42c', '#efc055'],
 
-  rexBody: ['#5b3bb5', '#6149d8'],
-  rexDark: ['#3a2380', '#3c2f9c'],
-  rexBelly: ['#d9c9a8', '#cbc4f2'],
-  rexStripe: ['#ff6b35', '#ff8a5c'],
-  rexEye: ['#ffb703', '#ffd166'],
-  teeth: ['#fff4d6', '#f2f0ff'],
+  rexBody: ['#4a5054', '#4c5878'],
+  rexDark: ['#30353a', '#333c58'],
+  rexBelly: ['#b3a58a', '#a6b1c6'],
+  rexStripe: ['#7c4b36', '#8a5a4a'],
+  rexEye: ['#dba43a', '#f0c157'],
+  teeth: ['#e8dcc2', '#d8d6e8'],
 
   energyCore: ['#ffe07a', '#fff0a8'],
   energyCore2: ['#ffc94d', '#ffe27a'],
@@ -49,16 +53,16 @@ const ENTITY_COLORS = {
   bulletCore: ['#fff8dc', '#ffffff'],
   bulletGlow: ['#ffaf24', '#9cf0ff'],
 
-  obstacleRock: ['#8a5a45', '#45438f'],
-  obstacleRock2: ['#744838', '#3a387e'],
-  obstacleMetal: ['#5d504b', '#41447c'],
-  obstacleMetalTop: ['#7c6a60', '#555a96'],
-  obstacleGlow: ['#ffb703', '#ffd166'],
-  hazard: ['#ffc12e', '#ffc12e'],
+  obstacleRock: ['#7c6353', '#3c3f60'],
+  obstacleRock2: ['#695242', '#343856'],
+  obstacleMetal: ['#57514b', '#3b405c'],
+  obstacleMetalTop: ['#726a61', '#4b5070'],
+  obstacleGlow: ['#ffb703', '#ffcf6a'],
+  hazard: ['#eeb42c', '#eeb42c'],
 
-  crystalA: ['#27c9c2', '#2ef2e2'],
-  crystalB: ['#ff7a59', '#ff4d8d'],
-  postCap: ['#ff9838', '#3ee6ff'],
+  crystalA: ['#3da69f', '#44cfc8'],
+  crystalB: ['#cf7f5e', '#d47490'],
+  postCap: ['#efc27c', '#ffd29c'],
 };
 
 const _entityRgbCache = {};
@@ -81,9 +85,9 @@ function buildPalette(mix) {
   for (const k of Object.keys(_entityRgbCache)) {
     colors[k] = mixRgb(_entityRgbCache[k][0], _entityRgbCache[k][1], mix);
   }
-  // 晶体发光：夜间更亮更饱和
-  const glowA = lerp(1.0, 1.22, mix);
-  const glowB = lerp(1.0, 1.22, mix);
+  // 晶体发光：夜间略微提亮，但保持自然矿物色调
+  const glowA = lerp(1.0, 1.12, mix);
+  const glowB = lerp(1.0, 1.12, mix);
   colors.crystalA = colors.crystalA.map((v) => Math.min(255, v * glowA));
   colors.crystalB = colors.crystalB.map((v) => Math.min(255, v * glowB));
 
@@ -92,10 +96,11 @@ function buildPalette(mix) {
     lerp(D.sunDir[1], N.sunDir[1], mix),
     lerp(D.sunDir[2], N.sunDir[2], mix)
   );
+  // 低角度暖阳自左前上方照入；夜间改为冷色月光自右前上方照入
   const lightDir = normalize3(
-    lerp(-0.45, 0.36, mix),
-    lerp(0.74, 0.68, mix),
-    lerp(-0.5, -0.62, mix)
+    lerp(-0.5, 0.34, mix),
+    lerp(0.68, 0.62, mix),
+    lerp(-0.54, -0.68, mix)
   );
 
   const raw = {
@@ -110,7 +115,7 @@ function buildPalette(mix) {
     particleSize: lerp(D.particleSize, N.particleSize, mix),
     postGlowIntensity: lerp(D.postGlowIntensity, N.postGlowIntensity, mix),
     edgeGlowIntensity: lerp(D.edgeGlowIntensity, N.edgeGlowIntensity, mix),
-    crystalPulse: lerp(0.35, 1.0, mix),
+    crystalPulse: lerp(0.25, 0.85, mix),
   };
 
   return {
@@ -122,10 +127,10 @@ function buildPalette(mix) {
     fogNear: raw.fogNear,
     fogFar: raw.fogFar,
     lightDir,
-    lightColor: flipRgb([1.0, 0.93, 0.82], [0.62, 0.76, 1.0], mix, 1),
-    lightInt: lerp(0.74, 0.54, mix),
-    ambSky: flipRgb([0.62, 0.66, 0.73], [0.34, 0.38, 0.62], mix, 1),
-    ambGround: flipRgb([0.42, 0.33, 0.28], [0.13, 0.11, 0.25], mix, 1),
+    lightColor: flipRgb([1.0, 0.9, 0.78], [0.64, 0.75, 1.0], mix, 1),
+    lightInt: lerp(0.76, 0.54, mix),
+    ambSky: flipRgb([0.5, 0.54, 0.62], [0.33, 0.38, 0.6], mix, 1),
+    ambGround: flipRgb([0.34, 0.27, 0.22], [0.11, 0.1, 0.21], mix, 1),
     glow: {
       flame: colors.flame,
       flameCore: colors.flameCore,
@@ -143,6 +148,7 @@ function buildPalette(mix) {
       bulletCore: colors.bulletCore,
       particle: colors.particle,
       lineColor: colors.lineColor,
+      dust: [178, 152, 124],
     },
   };
 }
@@ -194,257 +200,445 @@ function buildPlayerMesh() {
 }
 
 // ───────────────────────── 恐龙模型 ─────────────────────────
-// 三种恐龙均面向 -Z（朝向玩家/镜头）：
-//   · 迅猛龙 raptor —— 双足奔跑的陆行恐龙，速度快、体型轻巧
-//   · 翼龙   ptera  —— 拍动双翼的飞行恐龙，左右盘旋逼近
-//   · 霸王龙 rex    —— 体型庞大的陆行重装恐龙，迈步沉重
+// 三种恐龙均面向 -Z（朝向玩家/镜头），采用自然保护色、写实解剖比例与低幅度关节动画：
+//   · 迅猛龙 raptor —— 双足奔跑的陆行恐龙，橄榄绿体色、锈褐斑纹，三段式后肢自然跨步
+//   · 翼龙   ptera  —— 滑翔盘旋的飞行恐龙，赤褐翼膜、骨质长冠，双段翼面缓慢起伏
+//   · 霸王龙 rex    —— 炭灰重型陆行恐龙，浅色腹部、锈色背纹，粗壮三段式后肢沉重迈步
+
+// ───────────────────────── 恐龙模型（平滑放样基元）─────────────────────────
+// 三种恐龙均面向 -Z（朝向玩家/镜头），采用自然保护色、反荫蔽配色与圆润的放样曲面；
+// 放样管只在可见端保留端盖，细小部件采用较少分段，在流畅线条与面数预算之间取得平衡：
+//   · 迅猛龙 raptor —— 橄榄绿体色、深色背线、锈褐鞍纹与头冠羽；躯干、颈、颅吻、尾、四肢均为连续放样管
+//   · 翼龙   ptera  —— 赤褐翼膜、骨质长冠与无齿长喙；翼膜后缘用多段折线拟合弧线，翼骨改为圆润骨管
+//   · 霸王龙 rex    —— 炭灰蓝厚重身躯、浅色腹部、锈褐背纹；颅骨、上下颌、粗颈、长尾与后肢同样为平滑放样体
+
+/** 反荫蔽配色：按截面朝向（背 / 侧 / 腹）与指定色带叠加条纹，供放样基元的 colorFn 使用 */
+function countershade(side, back, belly, backLine = 0.86, bellyLine = -0.18, stripes = null, stripeBands = null, stripeMin = 0.8) {
+  return (band, k, segs) => {
+    const s = Math.sin(((k + 0.5) / segs) * TAU);
+    if (stripes && stripeBands && stripeBands.indexOf(band) >= 0 && s > stripeMin) return stripes;
+    if (s > backLine) return back;
+    if (s < bellyLine) return belly;
+    return side;
+  };
+}
+
+const NO_CAPS = { capStart: false, capEnd: false };
+const END_CAP = { capStart: false };
 
 function buildRaptorModel() {
   const body = buildMerged((b) => {
-    // 流线型躯干
-    b.add(primOcta(0.6, 0.58, 1.12, 'raptorBody', { altColor: 'raptorDark' }), makeT(0, 0.16, 0.08, 0.06, 0, 0));
-    b.add(primIcosa(0.42, 'raptorBody', { sx: 0.86, sy: 0.86, sz: 1.15, altColor: 'raptorDark' }), makeT(0, 0.2, 0.06, 0.06, 0, 0));
-    // 胸腹浅色
-    b.add(primOcta(0.5, 0.44, 0.86, 'raptorBelly'), makeT(0, -0.04, -0.22));
-    // 颈部
-    b.add(primFrustum(0.36, 0.24, 0.95, 5, 'raptorBody', { rot: 0.3, bottom: false }), makeT(0, 0.3, -0.48, -1.0, 0, 0));
-    // 颅骨与吻部
-    b.add(primBox(0.46, 0.36, 0.58, 'raptorBody', { topColor: 'raptorDark', bottomColor: 'raptorBelly' }), makeT(0, 0.78, -1.36, 0.05, 0, 0));
-    b.add(primBox(0.32, 0.23, 0.66, 'raptorBody', { topColor: 'raptorDark', bottomColor: 'raptorBelly' }), makeT(0, 0.74, -1.9, 0.05, 0, 0));
-    // 鼻端
-    b.add(primPyramid(0.17, 0.26, 4, 'raptorDark'), makeT(0, 0.73, -2.18, -Math.PI / 2, Math.PI / 4, 0));
-    // 头冠羽（信号橙）
-    b.add(primPyramid(0.1, 0.48, 4, 'raptorStripe'), makeT(0, 0.94, -1.14, 0.76, Math.PI / 4, 0));
-    b.add(primPyramid(0.085, 0.4, 4, 'raptorStripe'), makeT(-0.14, 0.92, -1.08, 0.82, Math.PI / 4, -0.25));
-    // 上颌利齿（尖端朝下）
-    for (const [x, z, h] of [[-0.1, -1.86, 0.21], [0.1, -1.86, 0.21], [0, -2.04, 0.17]]) {
-      b.add(primPyramid(0.055, h, 4, 'teeth'), makeT(x, 0.64, z, Math.PI, Math.PI / 4, 0));
-    }
-    // 发光眼、小前肢
+    // 躯干：尾根 → 髋 → 胸 → 肩，连续放样并带反荫蔽与鞍状锈纹
+    b.add(primSpine(
+      [[0, 0.3, 0.86], [0, 0.34, 0.5], [0, 0.36, 0.06], [0, 0.39, -0.42], [0, 0.5, -0.78]],
+      [[0.19, 0.21], [0.32, 0.35], [0.35, 0.39], [0.36, 0.43], [0.26, 0.3]],
+      9, 'raptorBody', { colorFn: countershade('raptorBody', 'raptorDark', 'raptorBelly', 0.86, -0.18, 'raptorStripe', [1, 3]), capStart: false, capEnd: false }
+    ));
+    // 颈部：肩部上扬至颅后
+    b.add(primSpine(
+      [[0, 0.55, -0.8], [0, 0.72, -0.95], [0, 0.9, -1.1], [0, 1.02, -1.28]],
+      [[0.23, 0.27], [0.19, 0.22], [0.155, 0.18], [0.15, 0.165]],
+      7, 'raptorBody', { colorFn: countershade('raptorBody', 'raptorDark', 'raptorBelly', 0.8, -0.2, 'raptorStripe', [1], 0.75), capStart: false, capEnd: false }
+    ));
+    // 颅骨与长吻：后颅 → 颅顶 → 吻根 → 吻中 → 吻尖，一体放样
+    b.add(primSpine(
+      [[0, 1.02, -1.2], [0, 1.05, -1.4], [0, 0.99, -1.66], [0, 0.93, -1.94], [0, 0.89, -2.2]],
+      [[0.165, 0.17], [0.185, 0.185], [0.15, 0.14], [0.1, 0.1], [0.04, 0.045]],
+      8, 'raptorBody', { colorFn: countershade('raptorBody', 'raptorDark', 'raptorBelly', 0.72, -0.05), ...END_CAP }
+    ));
+    // 鼻梁脊线
+    b.add(primSpine([[0, 1.085, -1.62], [0, 1.01, -1.9], [0, 0.96, -2.14]], [[0.035, 0.03], [0.028, 0.025], [0.014, 0.014]], 5, 'raptorDark', NO_CAPS));
     for (const side of [-1, 1]) {
-      b.add(primOcta(0.085, 0.08, 0.055, 'raptorEye', { e: 1 }), makeT(side * 0.235, 0.85, -1.6));
-      b.add(primPyramid(0.11, 0.46, 4, 'raptorBody'), makeT(side * 0.34, -0.05, -0.46, Math.PI - 0.55, Math.PI / 4, side * -0.2));
+      // 眉脊与琥珀色眼球（眼球略突出于颅侧）
+      b.add(primSpine([[side * 0.12, 1.13, -1.4], [side * 0.16, 1.12, -1.55], [side * 0.14, 1.09, -1.68]], [[0.045, 0.035], [0.045, 0.03], [0.02, 0.016]], 5, 'raptorDark', NO_CAPS));
+      b.add(primEllipsoid(0.055, 0.05, 0.06, 6, 2, 'raptorDark'), makeT(side * 0.16, 1.055, -1.6));
+      b.add(primEllipsoid(0.038, 0.036, 0.038, 6, 2, 'raptorEye', { e: 0.75 }), makeT(side * 0.196, 1.06, -1.615));
+      // 上颌细齿
+      for (const [z, yy, r] of [[-1.78, 0.875, 0.105], [-1.95, 0.84, 0.07], [-2.1, 0.83, 0.045]]) {
+        b.add(primPyramid(0.032, 0.11 + r * 0.15, 4, 'teeth'), makeT(side * r * 0.82, yy, z, Math.PI - 0.06, Math.PI / 4, 0));
+      }
+      // 贴体小臂、腕部与双爪
+      b.add(primSpine([[side * 0.28, 0.42, -0.76], [side * 0.38, 0.3, -0.9], [side * 0.34, 0.15, -1.04]], [[0.075, 0.07], [0.06, 0.055], [0.04, 0.04]], 5, 'raptorBody', { colors: ['raptorBody', 'raptorBelly'], ...NO_CAPS }));
+      b.add(primSpine([[side * 0.34, 0.15, -1.04], [side * 0.33, 0.08, -1.13], [side * 0.32, 0.03, -1.2]], [[0.028, 0.028], [0.02, 0.02], [0.005, 0.005]], 4, 'raptorDark', NO_CAPS));
+      b.add(primSpine([[side * 0.36, 0.15, -1.03], [side * 0.37, 0.09, -1.11], [side * 0.37, 0.05, -1.17]], [[0.026, 0.026], [0.018, 0.018], [0.005, 0.005]], 4, 'raptorDark', NO_CAPS));
+      // 低伏的锈色头冠羽（薄刃放样，自颅顶向后上方扫出）
+      b.add(primSpine([[side * 0.07, 1.17, -1.3], [side * 0.12, 1.27, -1.14], [side * 0.14, 1.27, -0.96]], [[0.022, 0.06], [0.018, 0.055], [0.005, 0.01]], 4, 'raptorStripe', NO_CAPS));
     }
-    // 背部橙色条纹
-    for (const [z, y, len] of [[-0.36, 0.66, 0.4], [0.16, 0.71, 0.42]]) {
-      b.add(primBox(0.46, 0.07, len, 'raptorStripe'), makeT(0, y, z));
-    }
+    b.add(primSpine([[0, 1.19, -1.32], [0, 1.31, -1.16], [0, 1.33, -0.94]], [[0.028, 0.075], [0.022, 0.07], [0.006, 0.012]], 5, 'raptorStripe', NO_CAPS));
   });
 
-  // 可开合的下颌
+  // 可开合的下颌（绕头骨后下方铰接，仅做轻微呼吸式张合）
   const jaw = buildMerged((b) => {
-    b.add(primBox(0.28, 0.12, 0.74, 'raptorBelly', { topColor: 'raptorDark' }), makeT(0, -0.08, -0.42));
-    for (const [x, z] of [[-0.08, -0.36], [0.08, -0.36]]) {
-      b.add(primPyramid(0.05, 0.17, 4, 'teeth'), makeT(x, -0.02, z, 0, Math.PI / 4, 0));
+    b.add(primSpine(
+      [[0, 0, 0], [0, -0.045, -0.3], [0, -0.04, -0.62], [0, -0.02, -0.78]],
+      [[0.125, 0.065], [0.1, 0.05], [0.06, 0.035], [0.02, 0.016]],
+      6, 'raptorBelly', { colors: ['raptorBelly', 'raptorBelly', 'raptorDark'], ...END_CAP }
+    ));
+    for (const side of [-1, 1]) {
+      for (const [z, yy, h] of [[-0.26, 0.02, 0.1], [-0.46, 0.01, 0.085]]) {
+        b.add(primPyramid(0.026, h, 4, 'teeth'), makeT(side * 0.06, yy, z, 0.04, Math.PI / 4, 0));
+      }
     }
   });
 
-  // 平衡尾（分两段收细，带条纹）
+  // 收细的平衡尾（带两道锈色环纹）
   const tail = buildMerged((b) => {
-    b.add(primFrustum(0.36, 0.24, 1.0, 5, 'raptorBody', { rot: 0.3 }), makeT(0, 0, 0, Math.PI / 2, 0, 0));
-    b.add(primFrustum(0.24, 0.04, 1.05, 5, 'raptorBody', { rot: 0.3, bottomColor: 'raptorDark' }), makeT(0, 0.02, 0.94, Math.PI / 2 - 0.1, 0, 0));
-    b.add(primBox(0.32, 0.07, 0.3, 'raptorStripe'), makeT(0, 0.27, 0.45));
-    // 尾部末端保持纯色
+    b.add(primSpine(
+      [[0, 0.02, 0], [0, 0.0, 0.42], [0, -0.04, 0.9], [0, -0.09, 1.36], [0, -0.15, 1.78], [0, -0.2, 2.08]],
+      [[0.2, 0.22], [0.155, 0.175], [0.12, 0.135], [0.085, 0.095], [0.05, 0.06], [0.014, 0.018]],
+      8, 'raptorBody', { colorFn: countershade('raptorBody', 'raptorDark', 'raptorBelly', 0.86, -0.25, 'raptorStripe', [1, 3]), ...END_CAP }
+    ));
   });
 
-  // 后肢（带三趾利爪）
-  const leg = buildMerged((b) => {
-    b.add(primBox(0.3, 0.6, 0.46, 'raptorBody', { bottomColor: 'raptorDark' }), makeT(0, -0.26, 0.02, -0.2, 0, 0));
-    b.add(primBox(0.18, 0.68, 0.2, 'raptorDark'), makeT(0, -0.7, -0.14, 0.32, 0, 0));
-    b.add(primBox(0.24, 0.13, 0.56, 'raptorDark'), makeT(0, -1.02, -0.3));
-    for (const sx of [-0.08, 0.08]) {
-      b.add(primPyramid(0.07, 0.26, 4, 'raptorBelly'), makeT(sx, -0.99, -0.56, -Math.PI / 2, Math.PI / 4, 0));
+  // 后肢三段式结构：大腿（股部）→ 小腿（胫部）→ 足掌与三趾利爪，均为圆润放样体
+  const L1 = 0.52, L2 = 0.56;
+  const thighMesh = buildMerged((b) => {
+    b.add(primSpine(
+      [[0, 0.07, 0.02], [0, -0.14, 0.03], [0, -0.36, 0.0], [0, -L1 - 0.01, -0.02]],
+      [[0.15, 0.2], [0.2, 0.27], [0.16, 0.2], [0.085, 0.1]],
+      7, 'raptorBody', { colorFn: countershade('raptorBody', 'raptorDark', 'raptorBelly', 0.84, -0.3), ...NO_CAPS }
+    ));
+  });
+  const shinMesh = buildMerged((b) => {
+    b.add(primSpine(
+      [[0, 0.0, 0.0], [0, -0.28, 0.02], [0, -L2, 0.03]],
+      [[0.085, 0.095], [0.06, 0.07], [0.045, 0.055]],
+      5, 'raptorBody', { colorFn: countershade('raptorBody', 'raptorDark', 'raptorBelly', 0.82, -0.2), ...NO_CAPS }
+    ));
+  });
+  const footMesh = buildMerged((b) => {
+    b.add(primEllipsoid(0.085, 0.05, 0.14, 6, 2, 'raptorBody', { altColor: 'raptorDark' }), makeT(0, -0.055, -0.07));
+    for (const tx of [-0.07, 0, 0.07]) {
+      b.add(primSpine(
+        [[tx * 0.8, -0.055, -0.12], [tx * 1.15, -0.068, -0.3], [tx * 1.35, -0.075, -0.45]],
+        [[0.042, 0.04], [0.034, 0.032], [0.022, 0.02]], 4, 'raptorBody', NO_CAPS
+      ));
+      b.add(primSpine(
+        [[tx * 1.35, -0.072, -0.44], [tx * 1.48, -0.085, -0.53], [tx * 1.52, -0.115, -0.6]],
+        [[0.026, 0.026], [0.017, 0.018], [0.004, 0.005]], 4, 'raptorDark', NO_CAPS
+      ));
     }
   });
+
+  const leg = (t, side) => {
+    const ph = t * 5.8 + (side > 0 ? Math.PI : 0) + 0.35;
+    const hip = 0.16 + 0.44 * Math.sin(ph);
+    const lift = Math.max(0, Math.cos(ph));
+    const knee = -0.42 - 0.5 * lift;
+    const footTarget = 0.06 + 0.28 * lift;
+    const ankle = footTarget - hip - knee;
+    return {
+      hipT: makeT(side * 0.3, 0.14, 0.42, hip, 0, side * 0.035),
+      kneeT: makeT(0, -L1, -0.02, knee, 0, 0),
+      ankleT: makeT(0, -L2, 0.03, ankle, 0, 0),
+    };
+  };
 
   const parts = [
     {
       mesh: jaw,
-      T: (t) => makeT(0, 0.62, -1.5, -(0.14 + 0.13 * (0.5 + 0.5 * Math.sin(t * 9 + 1.2))), 0, 0),
+      T: (t) => makeT(0, 0.86, -1.44, -(0.035 + 0.03 * (0.5 + 0.5 * Math.sin(t * 1.5 + 0.7))), 0, 0),
     },
     {
       mesh: tail,
-      T: (t) => makeT(0, 0.16, 0.72, 0.06, Math.sin(t * 5.2) * 0.24, 0),
+      T: (t) => makeT(0, 0.3, 0.82, 0.015, Math.sin(t * 2.4 + 0.5) * 0.05, 0),
     },
   ];
   for (const side of [-1, 1]) {
-    parts.push({
-      mesh: leg,
-      T: (t) => {
-        const ph = t * 10.5 + (side > 0 ? Math.PI : 0);
-        return makeT(side * 0.4, 0.06, 0.56, Math.sin(ph) * 0.62, 0, side * 0.05);
-      },
-    });
+    parts.push({ mesh: thighMesh, T: (t) => leg(t, side).hipT });
+    parts.push({ mesh: shinMesh, T: (t) => { const l = leg(t, side); return mulT(l.hipT, l.kneeT); } });
+    parts.push({ mesh: footMesh, T: (t) => { const l = leg(t, side); return mulT(mulT(l.hipT, l.kneeT), l.ankleT); } });
   }
 
   return {
     type: 'raptor',
-    rootY: 1.08,
-    bobAmp: 0.07,
-    bobFreq: 10.5,
-    rollAmp: 0.045,
-    rollFreq: 5.2,
+    rootY: 1.03,
+    bobAmp: 0.018,
+    bobFreq: 11.6,
+    rollAmp: 0.01,
+    rollFreq: 2.9,
+    lean: -0.03,
+    pitchAmp: 0.006,
+    pitchFreq: 11.6,
     body,
     parts,
     glows: [
-      { x: -0.235, y: 0.85, z: -1.68, r: 0.5, c: 'raptorEye', a: 0.5 },
-      { x: 0.235, y: 0.85, z: -1.68, r: 0.5, c: 'raptorEye', a: 0.5 },
+      { x: -0.2, y: 1.06, z: -1.65, r: 0.2, c: 'raptorEye', a: 0.12 },
+      { x: 0.2, y: 1.06, z: -1.65, r: 0.2, c: 'raptorEye', a: 0.12 },
     ],
-    shadow: { rx: 1.0, rz: 1.75, alpha: 0.32 },
+    shadow: { rx: 0.82, rz: 1.55, alpha: 0.26 },
   };
 }
 
-function pteraWingShape(side) {
+// 翼膜俯视轮廓（x 向外、z 向后）：前缘略前探，后缘用多段折线拟合深弧，翼尖收成流畅尖角
+function pteraInnerShape(side) {
+  const pts = [[0, -0.3], [side * 0.34, -0.32], [side * 0.66, -0.33], [side * 0.97, -0.34]];
+  const trail = [[0.97, 0.44], [0.86, 0.62], [0.72, 0.76], [0.56, 0.85], [0.4, 0.85], [0.24, 0.79], [0.1, 0.72], [0, 0.66]];
+  for (const [x, z] of trail) pts.push([side * x, z]);
+  return pts;
+}
+
+function pteraOuterShape(side) {
+  const pts = [[0, -0.34], [side * 0.3, -0.22], [side * 0.62, -0.06], [side * 0.86, 0.08], [side * 1.07, 0.22]];
+  const trail = [[1.02, 0.29], [0.94, 0.35], [0.84, 0.41], [0.72, 0.46], [0.58, 0.5], [0.44, 0.53], [0.3, 0.53], [0.16, 0.5], [0, 0.44]];
+  for (const [x, z] of trail) pts.push([side * x, z]);
+  return pts;
+}
+
+function pteraTipShape(side) {
   return [
-    [0, -0.3], [side * 1.0, -0.36], [side * 2.6, 0.12], [side * 1.95, 0.48],
-    [side * 1.1, 0.54], [side * 0.4, 0.76], [0, 0.52],
+    [side * 0.5, -0.075], [side * 0.8, 0.06], [side * 1.07, 0.22], [side * 0.96, 0.335], [side * 0.8, 0.42], [side * 0.58, 0.47],
   ];
 }
 
 function buildPteraModel() {
   const body = buildMerged((b) => {
-    // 轻盈躯干
-    b.add(primOcta(0.6, 0.5, 1.15, 'pteraBody', { altColor: 'pteraWingDark' }), makeT(0, 0.05, 0.05));
-    // 颈部
-    b.add(primFrustum(0.27, 0.2, 0.78, 5, 'pteraBody', { rot: 0.3 }), makeT(0, 0.22, -0.55, -1.05, 0, 0));
-    // 头骨
-    b.add(primBox(0.35, 0.3, 0.52, 'pteraBody', { topColor: 'pteraWingDark', bottomColor: 'pteraBeak' }), makeT(0, 0.64, -1.34));
-    // 长喙（上、下）
-    b.add(primPyramid(0.19, 1.25, 4, 'pteraBeak'), makeT(0, 0.6, -1.55, -Math.PI / 2 + 0.1, Math.PI / 4, 0));
-    b.add(primPyramid(0.13, 0.95, 4, 'pteraWingDark'), makeT(0, 0.49, -1.5, -Math.PI / 2 + 0.3, Math.PI / 4, 0));
-    // 标志性的后掠头冠
-    b.add(primPyramid(0.24, 1.15, 4, 'pteraCrest'), makeT(0, 0.82, -1.05, Math.PI / 2 - 0.42, Math.PI / 4, 0));
+    // 躯干：尾根 → 胸 → 肩
+    b.add(primSpine(
+      [[0, 0.02, 0.56], [0, 0.03, 0.26], [0, 0.04, -0.08], [0, 0.09, -0.4]],
+      [[0.12, 0.12], [0.25, 0.24], [0.3, 0.28], [0.2, 0.21]],
+      8, 'pteraBody', { colorFn: countershade('pteraBody', 'pteraWingTip', 'pteraBelly', 0.8, -0.15), ...NO_CAPS }
+    ));
+    // 弯曲的颈部
+    b.add(primSpine(
+      [[0, 0.12, -0.4], [0, 0.24, -0.62], [0, 0.44, -0.82], [0, 0.62, -0.96]],
+      [[0.17, 0.18], [0.135, 0.14], [0.115, 0.12], [0.13, 0.13]],
+      7, 'pteraBody', { colorFn: countershade('pteraBody', 'pteraWingTip', 'pteraBelly', 0.78, -0.1), ...NO_CAPS }
+    ));
+    // 颅骨
+    b.add(primSpine(
+      [[0, 0.63, -0.92], [0, 0.67, -1.08], [0, 0.66, -1.28]],
+      [[0.14, 0.145], [0.18, 0.17], [0.115, 0.115]],
+      8, 'pteraBody', { colorFn: countershade('pteraBody', 'pteraWingTip', 'pteraBelly', 0.72, -0.05), ...NO_CAPS }
+    ));
+    // 细长无齿的角质长喙（上喙弯曲收尖，下喙略短并稍向下，留出细缝）
+    b.add(primSpine(
+      [[0, 0.645, -1.22], [0, 0.63, -1.55], [0, 0.585, -1.9], [0, 0.52, -2.2], [0, 0.47, -2.34]],
+      [[0.115, 0.095], [0.08, 0.065], [0.048, 0.038], [0.022, 0.018], [0.006, 0.006]],
+      6, 'pteraBeak', { colors: ['pteraBeak', 'pteraBeak', 'pteraCrest', 'pteraCrest'], ...END_CAP }
+    ));
+    b.add(primSpine(
+      [[0, 0.575, -1.2], [0, 0.54, -1.55], [0, 0.49, -1.9], [0, 0.44, -2.14]],
+      [[0.085, 0.045], [0.05, 0.03], [0.028, 0.018], [0.006, 0.006]],
+      6, 'pteraCrest', END_CAP
+    ));
+    // 后掠的骨质长冠（薄刃状放样，沿颅顶向后上方扫出）
+    b.add(primSpine(
+      [[0, 0.74, -1.04], [0, 0.89, -0.82], [0, 0.95, -0.52], [0, 0.93, -0.26]],
+      [[0.065, 0.095], [0.055, 0.17], [0.036, 0.135], [0.006, 0.016]],
+      6, 'pteraCrest', NO_CAPS
+    ));
     for (const side of [-1, 1]) {
-      b.add(primOcta(0.09, 0.085, 0.06, 'pteraEye', { e: 1 }), makeT(side * 0.19, 0.72, -1.5));
-      // 悬垂的后肢与爪
-      b.add(primBox(0.12, 0.62, 0.14, 'pteraWingDark'), makeT(side * 0.22, -0.48, 0.42, 0.35, 0, 0));
-      b.add(primPyramid(0.085, 0.26, 4, 'pteraBeak'), makeT(side * 0.22, -0.77, 0.53, Math.PI - 0.2, Math.PI / 4, 0));
+      // 眼窝与琥珀色眼球（嵌在颅侧）
+      b.add(primEllipsoid(0.048, 0.044, 0.052, 6, 2, 'pteraWingTip'), makeT(side * 0.155, 0.7, -1.2));
+      b.add(primEllipsoid(0.034, 0.032, 0.034, 6, 2, 'pteraEye', { e: 0.75 }), makeT(side * 0.188, 0.705, -1.215));
+      // 悬垂的细后肢与足部
+      b.add(primSpine(
+        [[side * 0.14, -0.1, 0.2], [side * 0.175, -0.34, 0.26], [side * 0.18, -0.56, 0.34], [side * 0.17, -0.64, 0.3]],
+        [[0.06, 0.065], [0.048, 0.052], [0.036, 0.038], [0.028, 0.028]],
+        5, 'pteraBody', { colorFn: countershade('pteraBody', 'pteraWingTip', 'pteraBelly', 0.78, -0.15), ...NO_CAPS }
+      ));
+      b.add(primSpine([[side * 0.17, -0.635, 0.3], [side * 0.17, -0.67, 0.2], [side * 0.16, -0.685, 0.1]], [[0.036, 0.02], [0.03, 0.016], [0.012, 0.008]], 4, 'pteraWingInner', { colors: ['pteraWingInner', 'pteraWingTip'], ...NO_CAPS }));
     }
     // 短尾
-    b.add(primFrustum(0.16, 0.03, 0.85, 4, 'pteraBody'), makeT(0, 0.04, 0.98, Math.PI / 2 - 0.1, 0, 0));
+    b.add(primSpine(
+      [[0, 0.02, 0.5], [0, 0.005, 0.78], [0, -0.015, 1.02]],
+      [[0.1, 0.1], [0.055, 0.052], [0.012, 0.012]],
+      6, 'pteraBody', { colorFn: countershade('pteraBody', 'pteraWingTip', 'pteraBelly', 0.78, -0.15), ...NO_CAPS }
+    ));
   });
 
   const parts = [];
   for (const side of [-1, 1]) {
-    const wingMesh = buildMerged((b) => {
-      b.add(prismXZ(pteraWingShape(side), -0.045, 0.045, 'pteraWing', { topColor: 'pteraWing', sideColor: 'pteraWingDark', bottomColor: 'pteraWingDark' }));
-      // 翼骨前缘
-      b.add(primBox(1.0, 0.09, 0.11, 'pteraBody'), makeT(side * 0.5, 0.07, -0.32));
-      b.add(primBox(1.55, 0.07, 0.09, 'pteraWingDark'), makeT(side * 1.62, 0.06, -0.06, 0, side * 0.16, 0));
-      // 翼膜亮色骨条
-      b.add(primBox(0.82, 0.045, 0.065, 'pteraCrest', { e: 0.4 }), makeT(side * 1.0, 0.065, 0.2, 0, side * -0.42, 0));
+    const innerMesh = buildMerged((b) => {
+      b.add(prismXZ(pteraInnerShape(side), -0.025, 0.025, 'pteraWing', { topColor: 'pteraWing', bottomColor: 'pteraWingInner', sideColor: 'pteraWingTip' }));
+      // 肱骨：沿前缘的圆润骨管
+      b.add(primSpine([[side * 0.05, 0.055, -0.29], [side * 0.5, 0.06, -0.31], [side * 0.95, 0.055, -0.345]], [[0.06, 0.05], [0.07, 0.055], [0.05, 0.045]], 5, 'pteraBody', NO_CAPS));
     });
-    parts.push({
-      mesh: wingMesh,
-      T: (t) => {
-        const flap = Math.sin(t * 5.8);
-        return makeT(side * 0.3, 0.24, -0.08, 0, side * flap * 0.1, side * (0.07 + flap * 0.42));
-      },
+    const outerMesh = buildMerged((b) => {
+      b.add(prismXZ(pteraOuterShape(side), -0.02, 0.02, 'pteraWing', { topColor: 'pteraWing', bottomColor: 'pteraWingInner', sideColor: 'pteraWingTip' }));
+      b.add(prismXZ(pteraTipShape(side), 0.024, 0.038, 'pteraWingTip', { topColor: 'pteraWingTip', bottomColor: 'pteraWingTip', sideColor: 'pteraWingTip' }));
+      // 翼指骨：自肘部沿前缘扫向翼尖
+      b.add(primSpine([[0, 0.055, -0.335], [side * 0.52, 0.06, -0.06], [side * 1.05, 0.055, 0.215]], [[0.06, 0.05], [0.045, 0.04], [0.014, 0.014]], 5, 'pteraBody', NO_CAPS));
     });
+    const innerT = (t) => makeT(
+      side * 0.24, 0.18, -0.12,
+      side * 0.022 * Math.sin(t * 1.7 - 0.3),
+      0,
+      side * (0.22 + 0.045 * Math.sin(t * 1.7))
+    );
+    const outerT = (t) => makeT(
+      side * 0.95, 0.015, -0.3,
+      0,
+      side * -0.04,
+      side * (-0.05 + 0.06 * Math.sin(t * 1.7 - 0.65))
+    );
+    parts.push({ mesh: innerMesh, T: innerT });
+    parts.push({ mesh: outerMesh, T: (t) => mulT(innerT(t), outerT(t)) });
   }
 
   return {
     type: 'ptera',
-    rootY: 2.6,
-    bobAmp: 0.17,
-    bobFreq: 3.4,
-    rollAmp: 0.06,
-    rollFreq: 2.9,
+    rootY: 2.55,
+    bobAmp: 0.07,
+    bobFreq: 1.5,
+    rollAmp: 0.018,
+    rollFreq: 1.1,
+    lean: 0,
+    pitchAmp: 0.018,
+    pitchFreq: 1.3,
     body,
     parts,
     glows: [
-      { x: -0.19, y: 0.72, z: -1.58, r: 0.46, c: 'pteraEye', a: 0.5 },
-      { x: 0.19, y: 0.72, z: -1.58, r: 0.46, c: 'pteraEye', a: 0.5 },
+      { x: -0.19, y: 0.705, z: -1.25, r: 0.22, c: 'pteraEye', a: 0.12 },
+      { x: 0.19, y: 0.705, z: -1.25, r: 0.22, c: 'pteraEye', a: 0.12 },
     ],
-    shadow: { rx: 1.0, rz: 1.1, alpha: 0.2 },
+    shadow: { rx: 1.45, rz: 1.2, alpha: 0.13 },
   };
 }
 
 function buildRexModel() {
   const body = buildMerged((b) => {
-    // 庞大躯干
-    b.add(primIcosa(1.0, 'rexBody', { sx: 0.98, sy: 1.02, sz: 1.48, altColor: 'rexDark' }), makeT(0, 0.5, 0.3, 0.08, 0.2, 0));
-    // 浅色腹部
-    b.add(primOcta(0.74, 0.6, 1.2, 'rexBelly'), makeT(0, 0.02, -0.05, 0.05, 0, 0));
-    // 粗壮颈部
-    b.add(primBox(0.92, 0.78, 0.95, 'rexBody', { topColor: 'rexDark', bottomColor: 'rexBelly' }), makeT(0, 1.02, -0.72, -0.32, 0, 0));
-    // 巨大头骨与上颌
-    b.add(primBox(0.98, 0.78, 1.1, 'rexBody', { topColor: 'rexDark', bottomColor: 'rexBelly' }), makeT(0, 1.34, -1.36, 0.05, 0, 0));
-    b.add(primBox(0.8, 0.48, 0.9, 'rexBody', { topColor: 'rexDark', bottomColor: 'rexBelly' }), makeT(0, 1.28, -2.08, 0.05, 0, 0));
+    // 躯干：尾根 → 骨盆 → 胸腹 → 肩，连续放样并叠加锈褐背纹
+    b.add(primSpine(
+      [[0, 0.98, 1.08], [0, 0.95, 0.6], [0, 0.93, 0.06], [0, 0.99, -0.46], [0, 1.14, -0.86]],
+      [[0.4, 0.44], [0.6, 0.68], [0.67, 0.77], [0.64, 0.75], [0.44, 0.52]],
+      10, 'rexBody', { colorFn: countershade('rexBody', 'rexDark', 'rexBelly', 0.86, -0.16, 'rexStripe', [1, 3], 0.8), capStart: false, capEnd: false }
+    ));
+    // 粗壮前倾的颈部
+    b.add(primSpine(
+      [[0, 1.12, -0.78], [0, 1.38, -0.98], [0, 1.64, -1.18], [0, 1.8, -1.36]],
+      [[0.45, 0.5], [0.41, 0.45], [0.36, 0.38], [0.36, 0.35]],
+      8, 'rexBody', { colorFn: countershade('rexBody', 'rexDark', 'rexBelly', 0.86, -0.2, 'rexStripe', [1], 0.75), capStart: false, capEnd: false }
+    ));
+    // 颅骨与厚重上颌（自后颅向前收窄）
+    b.add(primSpine(
+      [[0, 1.82, -1.28], [0, 1.93, -1.52], [0, 1.9, -1.84], [0, 1.82, -2.14], [0, 1.76, -2.42], [0, 1.73, -2.58]],
+      [[0.34, 0.32], [0.41, 0.37], [0.35, 0.3], [0.275, 0.235], [0.2, 0.17], [0.085, 0.08]],
+      9, 'rexBody', { colorFn: countershade('rexBody', 'rexDark', 'rexBelly', 0.72, -0.55), ...END_CAP }
+    ));
     for (const side of [-1, 1]) {
-      // 眉脊与发光眼
-      b.add(primPyramid(0.15, 0.4, 4, 'rexDark'), makeT(side * 0.34, 1.72, -1.68, -Math.PI / 2 - 0.3, Math.PI / 4, side * 0.2));
-      b.add(primOcta(0.12, 0.11, 0.08, 'rexEye', { e: 1 }), makeT(side * 0.43, 1.58, -1.86));
-      // 标志性的小前肢
-      b.add(primBox(0.17, 0.17, 0.58, 'rexBody'), makeT(side * 0.7, 0.5, -0.92, 0.55, side * 0.12, 0));
-      b.add(primPyramid(0.08, 0.22, 4, 'rexBelly'), makeT(side * 0.7, 0.27, -1.12, Math.PI - 0.2, Math.PI / 4, 0));
-      // 上颌利齿
-      for (const [z, h] of [[-1.9, 0.36], [-2.24, 0.32]]) {
-        b.add(primPyramid(0.1, h, 4, 'teeth'), makeT(side * 0.3, 1.06, z, Math.PI, Math.PI / 4, 0));
+      // 厚重眉脊与深陷眼窝
+      b.add(primSpine([[side * 0.24, 2.03, -1.5], [side * 0.33, 2.01, -1.68], [side * 0.3, 1.97, -1.86]], [[0.1, 0.075], [0.1, 0.07], [0.05, 0.04]], 5, 'rexDark', NO_CAPS));
+      b.add(primEllipsoid(0.078, 0.066, 0.082, 6, 2, 'rexDark'), makeT(side * 0.325, 1.93, -1.86));
+      b.add(primEllipsoid(0.052, 0.048, 0.052, 6, 2, 'rexEye', { e: 0.75 }), makeT(side * 0.386, 1.935, -1.88));
+      // 鼻孔脊
+      b.add(primSpine([[side * 0.08, 1.93, -2.4], [side * 0.11, 1.9, -2.5]], [[0.045, 0.03], [0.03, 0.022]], 4, 'rexDark', NO_CAPS));
+      // 上颌利齿（沿吻部两侧向后递减）
+      for (const [z, yy, xx, h] of [[-1.92, 1.62, 0.3, 0.26], [-2.1, 1.6, 0.27, 0.25], [-2.27, 1.58, 0.22, 0.22], [-2.42, 1.575, 0.16, 0.19]]) {
+        b.add(primPyramid(0.062, h, 4, 'teeth'), makeT(side * xx, yy, z, Math.PI - 0.05, Math.PI / 4, 0));
+      }
+      // 标志性的小前肢（两段放样 + 双爪）
+      b.add(primSpine([[side * 0.6, 0.94, -0.82], [side * 0.7, 0.82, -0.98], [side * 0.66, 0.68, -1.1]], [[0.095, 0.1], [0.075, 0.08], [0.05, 0.055]], 5, 'rexBody', { colors: ['rexBody', 'rexBelly'], ...NO_CAPS }));
+      b.add(primSpine([[side * 0.66, 0.68, -1.1], [side * 0.62, 0.6, -1.2], [side * 0.6, 0.54, -1.27]], [[0.032, 0.032], [0.024, 0.024], [0.006, 0.006]], 4, 'rexDark', NO_CAPS));
+      b.add(primSpine([[side * 0.7, 0.68, -1.09], [side * 0.71, 0.61, -1.19], [side * 0.71, 0.56, -1.25]], [[0.03, 0.03], [0.022, 0.022], [0.006, 0.006]], 4, 'rexDark', NO_CAPS));
+    }
+    // 低伏的圆润背脊鳞板
+    for (const [sx, sy, sz, sh] of [[0, 1.82, -0.3, 0.16], [0, 1.82, 0.16, 0.17], [0, 1.78, 0.62, 0.16], [0, 1.68, 1.04, 0.14]]) {
+      b.add(primSpine([[sx, sy - 0.08, sz], [sx, sy + sh * 0.45, sz + 0.05], [sx, sy + sh, sz + 0.14]], [[0.09, 0.06], [0.075, sh * 0.55], [0.02, 0.02]], 5, 'rexDark', NO_CAPS));
+    }
+  });
+
+  // 可开合的下颌（绕颅骨后下方铰接，仅做轻微呼吸式开合）
+  const jaw = buildMerged((b) => {
+    b.add(primSpine(
+      [[0, 0, 0], [0, -0.07, -0.42], [0, -0.06, -0.9], [0, -0.02, -1.2]],
+      [[0.3, 0.15], [0.275, 0.14], [0.21, 0.11], [0.07, 0.05]],
+      8, 'rexBelly', { colorFn: countershade('rexBelly', 'rexDark', 'rexBelly', 0.35, -0.1), ...END_CAP }
+    ));
+    for (const side of [-1, 1]) {
+      for (const [z, xx, h] of [[-0.44, 0.2, 0.2], [-0.74, 0.165, 0.18], [-1.0, 0.115, 0.15]]) {
+        b.add(primPyramid(0.052, h, 4, 'teeth'), makeT(side * xx, 0.015, z, 0.05, Math.PI / 4, 0));
       }
     }
-    // 背脊骨板
-    for (const [z, y, h] of [[-0.45, 1.36, 0.42], [0.15, 1.42, 0.44], [0.82, 1.3, 0.38]]) {
-      b.add(primPyramid(0.2, h, 4, 'rexStripe'), makeT(0, y, z, 0.55, Math.PI / 4, 0));
-    }
   });
 
-  // 可开合的血盆大口
-  const jaw = buildMerged((b) => {
-    b.add(primBox(0.76, 0.24, 1.3, 'rexBelly', { topColor: 'rexDark' }), makeT(0, -0.1, -0.68));
-    for (const side of [-1, 1]) {
-      b.add(primPyramid(0.09, 0.32, 4, 'teeth'), makeT(side * 0.27, 0.02, -0.42, 0, Math.PI / 4, 0));
-    }
-  });
-
-  // 沉重长尾
+  // 收细的沉重长尾（带两道锈色环纹，仅做小幅度平衡摆动）
   const tailMesh = buildMerged((b) => {
-    b.add(primFrustum(0.64, 0.42, 1.25, 5, 'rexBody', { rot: 0.4, bottom: false }), makeT(0, 0, 0, Math.PI / 2, 0, 0));
-    b.add(primFrustum(0.42, 0.08, 1.55, 5, 'rexBody', { rot: 0.4, bottomColor: 'rexDark' }), makeT(0, 0.03, 1.16, Math.PI / 2 - 0.08, 0, 0));
-    b.add(primPyramid(0.16, 0.34, 4, 'rexStripe'), makeT(0, 0.52, 0.42, 0.5, Math.PI / 4, 0));
+    b.add(primSpine(
+      [[0, 0, 0], [0, -0.03, 0.6], [0, -0.09, 1.2], [0, -0.16, 1.8], [0, -0.23, 2.35], [0, -0.27, 2.78]],
+      [[0.42, 0.46], [0.34, 0.38], [0.26, 0.29], [0.18, 0.2], [0.1, 0.11], [0.024, 0.028]],
+      8, 'rexBody', { colorFn: countershade('rexBody', 'rexDark', 'rexBelly', 0.85, -0.2, 'rexStripe', [1, 3], 0.8), ...END_CAP }
+    ));
   });
 
-  // 粗壮后肢
-  const legMesh = buildMerged((b) => {
-    b.add(primIcosa(0.6, 'rexBody', { sx: 0.82, sy: 1.05, sz: 1.2, altColor: 'rexDark' }), makeT(0, -0.3, 0.0));
-    b.add(primBox(0.34, 0.82, 0.38, 'rexDark'), makeT(0, -0.84, -0.14, 0.18, 0, 0));
-    b.add(primBox(0.44, 0.24, 0.85, 'rexDark', { topColor: 'rexBody' }), makeT(0, -1.24, -0.36));
-    for (const sx of [-0.13, 0.13]) {
-      b.add(primPyramid(0.1, 0.32, 4, 'rexBelly'), makeT(sx, -1.22, -0.74, -Math.PI / 2, Math.PI / 4, 0));
+  // 后肢三段式结构：粗壮大腿 → 小腿 → 厚重足掌与三趾利爪，均为圆润放样体
+  const L1 = 0.72, L2 = 0.62;
+  const thighMesh = buildMerged((b) => {
+    b.add(primSpine(
+      [[0, 0.1, 0.03], [0, -0.16, 0.05], [0, -0.44, 0.03], [0, -L1 - 0.01, 0.0]],
+      [[0.27, 0.4], [0.33, 0.46], [0.27, 0.36], [0.16, 0.2]],
+      7, 'rexBody', { colorFn: countershade('rexBody', 'rexDark', 'rexBelly', 0.86, -0.3), ...NO_CAPS }
+    ));
+  });
+  const shinMesh = buildMerged((b) => {
+    b.add(primSpine(
+      [[0, 0.02, 0.0], [0, -0.28, 0.02], [0, -L2, 0.04]],
+      [[0.17, 0.2], [0.13, 0.155], [0.115, 0.135]],
+      6, 'rexBody', { colorFn: countershade('rexBody', 'rexDark', 'rexBelly', 0.8, -0.1), ...NO_CAPS }
+    ));
+  });
+  const footMesh = buildMerged((b) => {
+    b.add(primEllipsoid(0.19, 0.1, 0.26, 7, 2, 'rexDark', { altColor: 'rexBody' }), makeT(0, -0.02, -0.1));
+    for (const tx of [-0.14, 0, 0.14]) {
+      b.add(primSpine(
+        [[tx * 0.8, -0.03, -0.22], [tx * 1.05, -0.045, -0.48], [tx * 1.2, -0.055, -0.68]],
+        [[0.085, 0.075], [0.07, 0.062], [0.045, 0.04]], 5, 'rexBody', NO_CAPS
+      ));
+      b.add(primSpine(
+        [[tx * 1.2, -0.052, -0.67], [tx * 1.28, -0.06, -0.8], [tx * 1.3, -0.1, -0.9]],
+        [[0.05, 0.048], [0.034, 0.034], [0.007, 0.008]], 4, 'rexBelly', NO_CAPS
+      ));
     }
   });
+
+  const leg = (t, side) => {
+    const ph = t * 3.2 + (side > 0 ? Math.PI : 0) + 0.3;
+    const hip = 0.12 + 0.34 * Math.sin(ph);
+    const lift = Math.max(0, Math.cos(ph));
+    const knee = -0.36 - 0.42 * lift;
+    const footTarget = 0.05 + 0.22 * lift;
+    const ankle = footTarget - hip - knee;
+    return {
+      hipT: makeT(side * 0.56, 0.8, 0.52, hip, 0, side * 0.03),
+      kneeT: makeT(0, -L1, 0.0, knee, 0, 0),
+      ankleT: makeT(0, -L2, 0.04, ankle, 0, 0),
+    };
+  };
 
   const parts = [
     {
       mesh: jaw,
-      T: (t) => makeT(0, 1.0, -1.38, -(0.16 + 0.15 * (0.5 + 0.5 * Math.sin(t * 3.8 + 0.6))), 0, 0),
+      T: (t) => makeT(0, 1.61, -1.66, -(0.045 + 0.045 * (0.5 + 0.5 * Math.sin(t * 1.3 + 0.6))), 0, 0),
     },
     {
       mesh: tailMesh,
-      T: (t) => makeT(0, 0.38, 1.45, 0.05, Math.sin(t * 3.2) * 0.22, 0),
+      T: (t) => makeT(0, 0.99, 1.0, 0.015, Math.sin(t * 1.5 + 0.3) * 0.035, 0),
     },
   ];
   for (const side of [-1, 1]) {
-    parts.push({
-      mesh: legMesh,
-      T: (t) => makeT(side * 0.62, 0.16, 0.58, Math.sin(t * 4.8 + (side > 0 ? 0 : Math.PI)) * 0.42, 0, 0),
-    });
+    parts.push({ mesh: thighMesh, T: (t) => leg(t, side).hipT });
+    parts.push({ mesh: shinMesh, T: (t) => { const l = leg(t, side); return mulT(l.hipT, l.kneeT); } });
+    parts.push({ mesh: footMesh, T: (t) => { const l = leg(t, side); return mulT(mulT(l.hipT, l.kneeT), l.ankleT); } });
   }
 
   return {
     type: 'rex',
-    rootY: 1.24,
-    bobAmp: 0.08,
-    bobFreq: 4.8,
-    rollAmp: 0.05,
-    rollFreq: 2.4,
+    rootY: 0.67,
+    bobAmp: 0.02,
+    bobFreq: 6.4,
+    rollAmp: 0.01,
+    rollFreq: 1.6,
+    lean: -0.015,
+    pitchAmp: 0.007,
+    pitchFreq: 6.4,
     body,
     parts,
     glows: [
-      { x: -0.43, y: 1.58, z: -1.94, r: 0.56, c: 'rexEye', a: 0.55 },
-      { x: 0.43, y: 1.58, z: -1.94, r: 0.56, c: 'rexEye', a: 0.55 },
+      { x: -0.39, y: 1.94, z: -1.9, r: 0.25, c: 'rexEye', a: 0.12 },
+      { x: 0.39, y: 1.94, z: -1.9, r: 0.25, c: 'rexEye', a: 0.12 },
     ],
-    shadow: { rx: 1.55, rz: 2.05, alpha: 0.36 },
+    shadow: { rx: 1.5, rz: 2.1, alpha: 0.28 },
   };
 }
 
@@ -561,8 +755,10 @@ function submitMonster(renderer, m, pal, time) {
   const model = m.model;
   const t = time + m.animOffset;
   const bob = Math.sin(t * model.bobFreq + m.phase) * model.bobAmp;
-  const roll = Math.sin(t * model.rollFreq + m.phase) * model.rollAmp;
-  const rootT = makeT(m.x, model.rootY + bob, m.z, 0, m.faceYaw || 0, roll, m.scale, m.scale, m.scale);
+  let roll = Math.sin(t * model.rollFreq + m.phase) * model.rollAmp;
+  if (model.type === 'ptera') roll += -(m.faceYaw || 0) * 0.7; // 盘旋时随转向压坡度
+  const pitch = (model.lean || 0) + (model.pitchAmp || 0) * Math.sin(t * (model.pitchFreq || 1) + m.phase);
+  const rootT = makeT(m.x, model.rootY + bob, m.z, pitch, m.faceYaw || 0, roll, m.scale, m.scale, m.scale);
   renderer.submitMesh(model.body, rootT);
   for (let i = 0; i < model.parts.length; i++) {
     const part = model.parts[i];
@@ -570,24 +766,15 @@ function submitMonster(renderer, m, pal, time) {
   }
   // 阴影
   renderer.queueShadow(m.x, m.z + 0.1, model.shadow.rx * m.scale, model.shadow.rz * m.scale, model.shadow.alpha, 0.03);
-  // 发光点
-  const mT = rootT;
+  // 眼部微弱反光（白天几乎不可见，夜间在月光下略明显）
   const gs = model.glows;
+  const glowMul = 0.72 + 0.78 * pal.mix;
   for (let i = 0; i < gs.length; i++) {
     const g = gs[i];
-    const p = applyTPoint(mT, g.x, g.y, g.z);
+    const p = applyTPoint(rootT, g.x, g.y, g.z);
     const col = pal.glow[g.c] || pal.colors[g.c];
-    const pulse = 0.85 + 0.15 * Math.sin(t * 5.2 + i * 1.7);
-    renderer.addGlow(p[0], p[1], p[2], g.r * m.scale * pulse, col, g.a);
-  }
-  if (model.ring) {
-    const r = model.ring;
-    const cx = m.x, cy = model.rootY + bob + r.y * m.scale, cz = m.z;
-    const rr = r.radius * m.scale * (1 + Math.sin(t * 4.5) * 0.05);
-    const pts = circlePoints(cx, cy, cz, rr, 1, 0, 0, 0, 0, 1, 22, t * 0.8);
-    const col = pal.glow[r.c] || pal.colors[r.c];
-    renderer.addPolyline3D(pts, col, r.width * m.scale, r.alpha, true);
-    renderer.addGlow(cx, cy, cz, rr * 0.9, col, 0.18);
+    const pulse = 0.94 + 0.06 * Math.sin(t * 2.1 + i * 1.7);
+    renderer.addGlow(p[0], p[1], p[2], g.r * m.scale * pulse, col, g.a * glowMul);
   }
 }
 

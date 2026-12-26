@@ -54,12 +54,13 @@ A **3D rail-shooter runner** built with pure HTML + CSS + vanilla JavaScript: pi
 | `N` or the top-right Day / Night switch | Switch between day and night modes (world, UI and music transition together) |
 | `P` / `Esc` | Pause / resume |
 | `M` or the top-right sound button | Mute / unmute all sound: the button carries an `M` key badge, and the in-game hint bar, main-menu control strip and pause dialog all show `M 静音`; when muted the icon switches to a slashed speaker and turns red, and pressing again restores sound |
+| `L` or the top-right Leaderboard button | Open the local leaderboard (top 10, highest score first) from the main menu or game-over screen; close it with `Esc` / `L` / `Enter` |
 | Home screen `←` `→` or `1` `2` `3` | Switch difficulty (Easy / Medium / Hard) |
 | `Enter` | Start game on home screen; resume on pause screen; "Play Again" on game-over screen |
 | Top-right GitHub icon | Open the project repository in a new tab <https://github.com/flyfox-game/shooting.git> |
 | Touch devices | On-screen D-pad (▲ ◀ ▼ ▶) and **射击** ("Fire") button at the bottom; a quick tap on Fire still guarantees at least one shot |
 
-The pause and game-over screens provide buttons for "Resume", "Restart", "Back to Hangar" and "Play Again", and the whole flow can also be driven from the keyboard.
+The pause and game-over screens provide buttons for "Resume", "Restart", "Back to Hangar", "Play Again" and "View Leaderboard", and the whole flow can also be driven from the keyboard.
 
 ## Requirements Traceability
 
@@ -83,6 +84,7 @@ The pause and game-over screens provide buttons for "Resume", "Restart", "Back t
 | Added | More realistic dinosaurs and canyon road, less cartoon animation | Natural countershaded palettes, three-joint legs, segmented tails and two-piece wing membranes with wing bones; smooth lofted strata peaks, rounded boulders, gravel shoulders and patched / cracked / sand-drifted asphalt; neon strips, spawn rings and bounce scaling replaced by dust puffs and restrained joint motion |
 | Added | Mute-mode toggle key | `M` toggles mute for all sound on any screen; the top-right sound button carries an `M` badge, and the HUD hint bar, menu control strip and pause dialog all label `M 静音` |
 | Added | Both sides turned into continuous canyon walls — some towering into the sky — without occupying the road | Instead of separate peaks, each side is now a seamless terraced canyon wall: three steep cliff tiers (with thin marker beds) and two pale horizontal rock ledges above a talus apron, finished with a cap rock and flat rim; wall height undulates between 15 and 55 along the road (base range: original ranges raised by half), and occasional 54–81 sky-piercing stone towers rise behind the wall; walls and roadside props stay outside the road edge |
+| Added | Local leaderboard sorted by score, highest first | Each finished run writes score, difficulty, kills, Star Cores, distance, survival time and timestamp to local `localStorage` (`rift-runner-records-v1`), automatically sorted by score descending and trimmed to the top 10. The main menu shows a TOP 5 card on the right; the top-bar Leaderboard button or `L` opens the full TOP 10 dialog (gold / silver / bronze ranks); the game-over screen shows this run's rank and highlights the "This run" record |
 
 ## Gameplay Rules
 
@@ -92,6 +94,7 @@ The pause and game-over screens provide buttons for "Resume", "Restart", "Back t
 - **Obstacles**: spawn randomly; a row may occupy one lane, and at high threat two lanes while always leaving one open. Dodge with `←` `→`; a very close pass triggers a whoosh sound. On collision the obstacle shatters, 20 points are deducted, speed briefly drops and the skiff blinks for about 1.1 s.
 - **Star Cores (energy packs)**: spawn randomly among dinosaur waves (on one of the current wave's lanes), with a golden core, spinning gyroscope rings, a cyan wireframe cage and a vertical light beam. Missing one costs no points, but forfeits +100.
 - **Pause**: `P` / `Esc` or the top-right pause button. Game time, dinosaurs, obstacles and timers freeze and music is ducked; switching the tab to the background pauses automatically.
+- **Local leaderboard**: every finished run is recorded automatically (score, difficulty, dinosaurs destroyed, Star Cores, distance, survival time and timestamp), stored in this browser and sorted by score from high to low, keeping at most the top 10. Ties are broken by distance, then kills, then earlier achievement time. The main menu shows the TOP 5 on the right; click "View Full Leaderboard", the top-bar Leaderboard button or press `L` to open the full top 10. The game-over screen shows this run's rank (or a note that it did not make the top 10), and opening the board from there highlights the "This run" entry.
 
 ## Three Difficulties and Dynamic Threat
 
@@ -165,14 +168,14 @@ To reduce the cartoon feel, scenery and dinosaurs share one restrained treatment
 
 Interface details:
 
-- **Top HUD**: brand and oversized score at top-left, with a pop/shake and a `+10 / +100 / -20` delta badge on score changes; day/night segmented switch, sound toggle, pause button (during a run) and the GitHub source icon at top-right.
+- **Top HUD**: brand and oversized score at top-left, with a pop/shake and a `+10 / +100 / -20` delta badge on score changes; day/night segmented switch, sound toggle, pause button (during a run), the local Leaderboard button (shown in the menu and on the game-over screen, hidden during a run) and the GitHub source icon at top-right.
 - **Reticle**: projected live onto the firing lane; when aligned with a dinosaur or Star Core it switches to "锁定 · 恐龙 / 锁定 · 星核" and pulses.
 - **Speed panel (bottom-left)**: large km/h readout, gradient speed bar with four ticks, and state text (Slow / Cruise / Accelerating / Max).
 - **Dynamic Threat panel (bottom-right)**: `T1–T9` badge, nine slanted segments (current segment filled by score progress), dinosaur strength multiplier, kill and core counters, and points to the next level.
 - **Alert banner**: an amber "障碍逼近 · 左右闪避" (Obstacle ahead · dodge left/right) banner lights up at the top when an obstacle enters your lane ahead.
 - **Floating text**: kills, Star Cores and obstacle hits pop up at the matching 3D position with distinct colors and sizes; a Star Core gives large golden text plus a full-screen golden flash, an obstacle hit gives red shake plus a red edge flash.
-- **Main menu**: difficulty cards styled as clipped telemetry tickets showing "Dinosaur / Speed / Obstacle" pip bars and each difficulty's best score; the subtitle line shows live first-wave size, speed range and on-screen cap for the selected difficulty.
-- **Results and pause**: clipped panels, oversized oblique titles, six stats (dinosaurs destroyed, Star Cores, obstacle hits, distance, survival time, difficulty), best score and a "New Record" tag.
+- **Main menu**: difficulty cards styled as clipped telemetry tickets showing "Dinosaur / Speed / Obstacle" pip bars and each difficulty's best score; the subtitle line shows live first-wave size, speed range and on-screen cap for the selected difficulty; on wide screens a floating local TOP 5 leaderboard card sits on the right, showing rank, score, difficulty, kills and date, with a "View Full Leaderboard" button that opens the top 10 dialog.
+- **Results and pause**: clipped panels, oversized oblique titles, six stats (dinosaurs destroyed, Star Cores, obstacle hits, distance, survival time, difficulty), best score, a "New Record" tag and this run's local leaderboard rank; the game-over screen also offers a "View Leaderboard" button, and opening the board from there highlights the "This run" entry.
 - **Responsive**: narrow/touch screens automatically show a virtual D-pad and Fire button; portrait phones move the HUD panels to the top to free the skiff; landscape phones use a compact two-column menu and game layout.
 
 ## Audio Design
@@ -281,16 +284,18 @@ The tests launch a headless browser through the DevTools protocol and open `file
 8. Actual spawn counts, dinosaur speeds and threat levels compared between low and high score over the same time window;
 9. Pause/resume (keyboard and buttons), frozen time, `M` key and button mute, plus the `M 静音` labels in the HUD, main menu and pause dialog and the `M` badge on the sound button;
 10. Dinosaur contact ending the run, result data, new records, background music continuing, `Enter` restart, and best score/preferences persisting across reloads;
-11. No uncaught runtime exceptions throughout.
+11. Local leaderboard: empty-state hint, automatic recording per run, descending score order, tie-breaking and malformed-entry handling, top 10 cap, main-menu TOP 5 card, opening the dialog via top-bar button / `L` key / game-over button, run rank and "This run" highlight, and persistence across reloads;
+12. No uncaught runtime exceptions throughout.
 
 ## Local Data and How to Clear It
 
-The game only stores two non-sensitive items in browser `localStorage` (it degrades gracefully when `file://` storage is unavailable):
+The game only stores three non-sensitive items in browser `localStorage` (it degrades gracefully when `file://` storage is unavailable):
 
 | Key | Content |
 | --- | --- |
 | `rift-runner-best-v1` | Best score per difficulty, e.g. `{"easy":320,"medium":890,"hard":345}` |
 | `rift-runner-prefs-v1` | Last selected difficulty and day/night theme, e.g. `{"difficulty":"hard","theme":"night"}` |
+| `rift-runner-records-v1` | Local leaderboard (up to 10 entries, highest score first), e.g. `[{"id":"r…","score":890,"difficulty":"medium","kills":34,"cores":4,"distance":2640,"elapsed":61.2,"date":1798262400000}]` |
 
 To clear them, run `localStorage.clear()` in the browser DevTools console and refresh, or clear site data for the page in browser settings.
 

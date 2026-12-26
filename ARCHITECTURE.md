@@ -1,7 +1,7 @@
 # 逐光 · RIFT RUNNER — Architecture Design Document
 
 > Document version: 1.1  
-> Code covered: `index.html` (299 lines), `styles.css` (2,251 lines, build output), `game.js` (6,515 lines, build output); development sources live in `src/` (9 script modules totalling 6,488 lines plus 2,250 lines of stylesheet source, about 8,738 lines); `tests/game.test.mjs` (648 lines), `tools/build.mjs` (54 lines)  
+> Code covered: `index.html` (329 lines), `styles.css` (2,717 lines, build output), `game.js` (6,748 lines, build output); development sources live in `src/` (9 script modules totalling 6,721 lines plus 2,716 lines of stylesheet source, about 9,437 lines); `tests/game.test.mjs` (801 lines), `tools/build.mjs` (54 lines)  
 > Language: English | [简体中文](./ARCHITECTURE.zh-CN.md)
 
 ---
@@ -58,6 +58,7 @@ Build a **3D rail-shooter runner** in pure HTML, CSS and vanilla JavaScript that
 | Added: realistic dinosaurs / canyon road and smooth lines | `src/20-render.js` (`primLoft / primSpine / primEllipsoid`), `src/30-models.js` (three lofted dinosaurs, `countershade`), `src/40-world.js` (`addMountain`, `addRockArch`, `drawGround`, `drawRoad`), `src/00-config.js` (`THEMES`) | Visual screenshots, face counts and zero runtime errors |
 | Added: continuous canyon walls, high-wall sections, sky-piercing stone towers, never on the road | `src/40-world.js` (`addCanyonWall`, `getCanyonPhases`, `wrapBump`, `addMountain` towers, `buildSceneryChunk`), near/far LOD submission | Group 7: non-arch chunks min \|x\| ≥ 14.0, arch road clearance, a peak ≥ 54 exists |
 | Added: mute toggle key `M` | `src/70-ui.js` (`KeyM` in `onKeyDown`, `toggleSound`, `updateSoundUI`), `index.html` (HUD / menu / pause hints and the button's `M` badge) | Group 9: `M` mute plus all four hint labels |
+| Added: local leaderboard sorted by score, highest first | `src/60-game.js` (`RECORDS_KEY`, `loadRecords` / `saveRecords` / `normalizeRecord` / `sortRecords`, `_saveRecord`), `src/70-ui.js` (`renderMenuBoard`, `renderBoard`, `openBoard` / `closeBoard`), `index.html` (`#menuBoard`, `#screenBoard`, `#boardBtn`, `#overRank`, `#overBoardBtn`) | Group 11: empty state, automatic recording, descending sort, ties and malformed entries, top-10 trim, TOP 5 card, dialog and “This run” highlight, persistence across reloads |
 
 ---
 
@@ -155,10 +156,10 @@ src/00-config.js ─┐
 src/10-audio.js  ─┤
 src/20-render.js ─┤
 src/30-models.js ─┤   tools/build.mjs (Node built-ins only)
-src/40-world.js  ─┼──────────────────────────────────────► game.js (241.7 KB, classic script + IIFE)
+src/40-world.js  ─┼──────────────────────────────────────► game.js (251.4 KB, classic script + IIFE)
 src/50-effects.js─┤
 src/60-game.js   ─┤
-src/70-ui.js     ─┤   src/styles.css + assets/fonts/*.woff2 ─► styles.css (305.4 KB, fonts as base64)
+src/70-ui.js     ─┤   src/styles.css + assets/fonts/*.woff2 ─► styles.css (315.1 KB, fonts as base64)
 src/80-main.js   ─┘
 ```
 
@@ -662,18 +663,19 @@ Main optimisations:
 | Canvas and full-screen overlays | `#scene`, `.vignette`, `#speedVignette`, `#damageFlash`, `#goldFlash` | 3D frame, vignette, speed rim glow, red hit flash, gold core flash |
 | Dynamic feedback | `#floatLayer`, `#reticle` + `#reticleLabel`, `#alert`, `#toast` | Floating score texts, reticle and lock label, obstacle warning banner, short toast |
 | Top HUD | `.hud-top` (brand + `#scoreValue` + `#scoreDelta`) | Brand and oversized score at top-left; hidden in menu and game-over |
-| Top-right actions | `.top-actions` (`#themeDay`, `#themeNight`, `#soundBtn`, `#pauseBtn` and `a.github-link`) | Day/night segmented switch, sound toggle, pause and the GitHub source icon; `z-index: 30` above all overlays so they work in menu / pause / game over; pause only visible in playing and paused. The GitHub icon follows the `tank-war` top-bar external-link pattern: inline Octocat SVG + `target="_blank"` + `rel="noopener noreferrer"`, with `href` and `title` pointing to `https://github.com/flyfox-game/shooting.git`; hover brightens it onto a deeper glass panel; hit area is 38 px (34 px on mobile, 30 px in compact landscape) |
+| Top-right actions | `.top-actions` (`#themeDay`, `#themeNight`, `#soundBtn`, `#pauseBtn`, `#boardBtn` and `a.github-link`) | Day/night segmented switch, sound toggle, pause, the local leaderboard button and the GitHub source icon; the Leaderboard button carries a trophy icon and label and is only shown in the menu and on the game-over screen (hidden while playing / paused / dying); `z-index: 30` above all overlays so they work in menu / pause / game over; pause only visible in playing and paused. The GitHub icon follows the `tank-war` top-bar external-link pattern: inline Octocat SVG + `target="_blank"` + `rel="noopener noreferrer"`, with `href` and `title` pointing to `https://github.com/flyfox-game/shooting.git`; hover brightens it onto a deeper glass panel; hit area is 38 px (34 px on mobile, 30 px in compact landscape) |
 | Bottom HUD | `.hud-speed` (`#speedValue`, `#speedFill`, `#speedBar`, `#speedState`), `.hud-threat` (9 segments under `#threatSegs`, `#threatLevel`, `#threatMul`, `#killCount`, `#coreCount`, `#threatNext`), `#hudHints` | Speed and Dynamic Threat panels, key hint bar |
-| Main menu | `#screenMenu` (`.menu`: logo lock-up, lead copy, three `.diff-card` buttons, `#startBtn`, `#menuBest`, `#menuStats`, control strip and rule summary) | Poster-like left column; right side left to the live 3D canyon |
+| Main menu | `#screenMenu` (`.menu`: logo lock-up, lead copy, three `.diff-card` buttons, `#startBtn`, `#menuBest`, `#menuStats`, control strip and rule summary; `#menuBoard`) | Poster-like left column; the right side is left to the live 3D canyon, with a floating `#menuBoard` TOP 5 card (292 px wide: rank, score, difficulty, kills, distance, date and a “View Full Leaderboard” button) in the upper right on wide screens (> 1180 px and height > 600 px); it fades out outside the menu state |
 | Pause | `#screenPause` (`#pauseScore`, `#resumeBtn`, `#restartFromPauseBtn`, `#menuFromPauseBtn`) | `role="dialog" aria-modal="true"`; focuses Resume when opened |
-| Game over | `#screenOver` (`#overCause`, `#finalScore`, `#recordTag`, `#statKills/Cores/Hits/Dist/Time/Diff`, `#overBest`, `#overPrevBest`, `#againBtn`, `#overMenuBtn`) | Results panel; focuses Play Again when opened |
+| Game over | `#screenOver` (`#overCause`, `#finalScore`, `#recordTag`, `#statKills/Cores/Hits/Dist/Time/Diff`, `#overBest`, `#overPrevBest`, `#overRank`, `#againBtn`, `#overBoardBtn`, `#overMenuBtn`) | Results panel; `#overRank` shows “本地排行榜第 N 名” or a note that the run missed the top 10; focuses Play Again when opened |
+| Leaderboard dialog | `#screenBoard` (`.dialog--board`: `#boardCloseBtn`, `#boardCloseBtn2`, `#boardList`, `#boardEmpty`, `.board-foot`) | Centered `role="dialog" aria-modal="true"` overlay with `z-index: 40` above the top bar; lists the top 10 by score (rank, score, difficulty badge, kills / cores / distance / survival time, date) with gold / silver / bronze left borders for the top three; when opened from the game-over screen the current run row gets `.is-current` and a “本局” tag; `#app[data-board="open"]` marks the open state; closes on backdrop click, `Esc`, `L` or `Enter` |
 | Touch | `#touchControls` (four directional `.tbtn` + `.tbtn-fire`) | Shown only while playing and when `(hover: none)` / `(pointer: coarse)` / width ≤ 820 px |
 
 `#app[data-state]` drives HUD, reticle and overlay visibility through CSS attribute selectors; `<html data-theme>` drives the whole CSS variable set. An inline script in `<head>` reads `theme` from `rift-runner-prefs-v1` before styles load to avoid a first-paint theme flash.
 
 ### 7.2 Keyboard Dispatch Table
 
-Every keydown first calls `audio.unlock()` on `window`; `Ctrl/Meta/Alt` combinations are ignored. `N` (day/night) and `M` (mute) work in every state (holding `M` triggers only once). `toggleSound` updates the top-right button (`M` badge, slashed-speaker icon, `aria-pressed`, `title` and “音效 开 / 关”) and shows a toast; the HUD hint bar, the main-menu control strip and the pause dialog all label `M 静音` / `M 静音 / 恢复声音`.
+Every keydown first calls `audio.unlock()` on `window`; `Ctrl/Meta/Alt` combinations are ignored. `N` (day/night) and `M` (mute) work in every state (holding `M` triggers only once). `L` (leaderboard) works in the menu and on the game-over screen; while the leaderboard dialog is open, `Esc` / `L` / `Enter` / `Space` close it and all other keys are swallowed. `toggleSound` updates the top-right button (`M` badge, slashed-speaker icon, `aria-pressed`, `title` and “音效 开 / 关”) and shows a toast; the HUD hint bar, the main-menu control strip and the pause dialog all label `M 静音` / `M 静音 / 恢复声音`.
 
 | State | Keys | Behaviour |
 | --- | --- | --- |
@@ -683,6 +685,8 @@ Every keydown first calls `audio.unlock()` on `window`; `Ctrl/Meta/Alt` combinat
 | `menu` | `ArrowLeft/Right` or `A/D` | Cycle difficulty and refresh the menu |
 | `menu` | `1` / `2` / `3` | Pick Easy / Medium / Hard directly |
 | `menu` | `Enter` | Start the game (even when focus rests on a difficulty or theme button; `Space` starts only when focus is not on a button) |
+| `menu` / `gameover` | `L` | Open the local leaderboard dialog (plays a click) |
+| Leaderboard dialog open | `Esc` / `L` / `Enter` / `Space` | Close the dialog and return focus to the element focused before opening; all other keys are ignored |
 | `gameover` | `Enter` | Restart at the current difficulty |
 | `gameover` | `Escape` | Return to the main menu |
 
@@ -728,6 +732,15 @@ Every keydown first calls `audio.unlock()` on `window`; `Ctrl/Meta/Alt` combinat
 - Touch buttons use `touch-action: none`, `user-select: none` and `pointercancel` / `lostpointercapture` release fallbacks; `contextmenu` is prevented.
 - `visibilitychange` pauses automatically when the tab is hidden; `window.blur` clears all held keys and mouse fire.
 
+### 7.6 Local Leaderboard
+
+- **Recording**: when `Game.updateDying` finishes the death sequence (entering `gameover`) it calls `_saveBest` and then `_saveRecord(this.deathStats)`. The latter builds a run record (`id`, `score`, `difficulty`, `kills`, `cores`, `distance`, `elapsed`, `date`), merges it with existing records, runs `sortRecords` (score descending, then distance and kills descending, then earlier `date` first) and keeps the first `MAX_RECORDS = 10`. If the run makes the cut the list is written back to `localStorage` and `{ record, rank, entered }` is stored in `game.lastRunRecord`; otherwise only `game.lastRunRecord = { rank: 0, entered: false }` is kept and the board is untouched.
+- **Loading and tolerance**: `loadRecords()` runs in the `Game` constructor: non-arrays fall back to `[]`; `normalizeRecord` drops entries without a numeric score and fills defaults for missing fields (invalid difficulty falls back to `medium`, numbers are clamped to non-negative); the result is sorted and trimmed to 10 entries again on load.
+- **Main-menu card**: at the end of `UI.refreshMenu()`, `renderMenuBoard()` renders the first 5 records from `game.records` into `#menuBoard`; an empty board shows “还没有战绩，完成一局后自动记录”; the “View Full Leaderboard” button uses event delegation to call `openBoard()`. Under `#app:not([data-state="menu"])` the card fades out and stops receiving pointer events; at widths ≤ 1180 px or heights ≤ 600 px it is `display: none`.
+- **Full leaderboard dialog**: `openBoard()` works only in `menu` / `gameover`: it remembers the focused element, builds rows in `renderBoard()` with DOM APIs (`createElement` / `textContent`), reveals `#screenBoard` and sets `data-board="open"` on `#app`; `closeBoard()` hides the dialog and restores focus, and accepts `playSound = false` so `onGameStart` / `onMenu` / `showGameOver` can force-close it silently.
+- **Game-over screen**: `showGameOver()` writes `#overRank` from `game.lastRunRecord` (“本地排行榜第 N 名” if the run made the top 10, otherwise a note that it did not); opening the dialog from the “查看排行榜” button (`#overBoardBtn`) highlights the matching row through `lastRunRecord.record.id` and adds the “本局” tag.
+- **Date format**: `formatRecordDate(ts)` formats the timestamp as local time `MM-DD HH:mm`, showing `—` when missing or invalid.
+
 ---
 
 ## 8. Data Persistence and Debug Interface
@@ -738,9 +751,11 @@ Every keydown first calls `audio.unlock()` on `window`; `Ctrl/Meta/Alt` combinat
 | --- | --- | --- | --- |
 | `rift-runner-best-v1` | `{ "easy": number, "medium": number, "hard": number }` | `loadBests` / `saveBests` (`src/60-game.js`) | Wrapped in `try/catch`; falls back to an in-memory object |
 | `rift-runner-prefs-v1` | `{ "difficulty": "easy"\|"medium"\|"hard", "theme": "day"\|"night" }` | `loadPrefs` / `savePrefs`; the inline `<head>` script only reads `theme` | Same; non-object parse results become `{}` |
+| `rift-runner-records-v1` | `[{ "id": string, "score": number, "difficulty": "easy"\|"medium"\|"hard", "kills": number, "cores": number, "distance": number, "elapsed": number, "date": epochMs }]`, sorted by `score` descending (ties: `distance`, `kills` descending, `date` ascending), at most 10 entries | `loadRecords` / `saveRecords`, `normalizeRecord`, `sortRecords` (`src/60-game.js`); written by `Game._saveRecord` | Same; non-arrays fall back to `[]`, entries without a numeric score are dropped, missing fields get defaults, and loaded data is sorted and trimmed to 10 |
 
 - Scores are saved only when `updateDying` enters `gameover`: `_saveBest(diff, score)` records `lastPrevBest`, writes back when `score > prev` and returns `true` (UI shows “新纪录”).
 - Preferences are written immediately on difficulty change, theme change and game start.
+- Leaderboard records are written when `updateDying` enters `gameover`: `_saveRecord` inserts the run, re-sorts, trims to 10 and persists only when the run made the cut.
 
 ### 8.2 `window.__RIFT__`
 
@@ -770,8 +785,8 @@ Every keydown first calls `audio.unlock()` on `window`; `Ctrl/Meta/Alt` combinat
 | Step | Description | Output |
 | --- | --- | --- |
 | 1 | List files in `src/` matching `/^\d+-.*\.js$/`, sort by name → `00-config … 80-main`; add separator comments and trim each file | merged body |
-| 2 | Prepend a 7-line banner and wrap in `(function () { 'use strict'; … })();` | `game.js` (about 242 KB, 6,515 lines) |
-| 3 | Read `src/styles.css` and replace 5 font placeholders with base64 Data URIs of `assets/fonts/*.woff2` | `styles.css` (about 305 KB, 2,251 lines) |
+| 2 | Prepend a 7-line banner and wrap in `(function () { 'use strict'; … })();` | `game.js` (about 251 KB, 6,748 lines) |
+| 3 | Read `src/styles.css` and replace 5 font placeholders with base64 Data URIs of `assets/fonts/*.woff2` | `styles.css` (about 315 KB, 2,717 lines) |
 
 The script imports only `node:fs`, `node:path` and `node:url` and depends on no npm package. Sizes drift slightly with file headers and the font subset.
 
@@ -822,9 +837,10 @@ Helpers: `waitFor(expression, timeout)` polling; `navigate / reload / clearStora
 | 8. Actual dynamic spawning | Low vs high score over the same 4 seconds | On Hard, 4-second spawn count at 100 points `low`, at 1300 points `high ≥ 1.4 × low`; top speed among surviving dinosaurs `high > low + 3`; `high.tier > low.tier` |
 | 9. Pause and mute | Keyboard / button pause, freeze, mute and shortcut hints | `P` → `paused`, overlay visible, `audio.paused`, `elapsed` unchanged for 350 ms, button label becomes “继续”; `P` and button resume; `M` and button toggle mute and update `aria-pressed` / “音效 关”; HUD hints, menu control strip and pause dialog contain `M 静音`, the sound button has an `M` badge and its `title` contains `(M)` |
 | 10. Death, results and persistence | Death sequence, result fields, music continuity, restart, best score, persistence across reload | Spawned Pterosaur touch goes `dying → gameover` with `gameOver` SFX; title “任务终止”, cause contains “翼龙”, final score rolls to 345, new-record tag shown and best 345; game-over screen keeps `audio.state === 'running'`, `level > 0.0005`, `step` changes after 700 ms; `Enter` restarts at 100; a second lower-scoring death shows no new record; Back to Hangar shows 345; after `reload()` difficulty, best score, card best and active state persist |
-| 11. Exception check | No uncaught exceptions throughout | `pageErrors` is empty |
+| 11. Local leaderboard | Empty state, automatic recording, descending score order, ties and malformed entries, top-10 trim, opening the dialog from every entry point, current-run highlight and persistence | After clearing storage `game.records.length === 0`, `#menuBoard` shows the placeholder and the control strip contains “L 排行榜”; `#boardBtn` and the menu card are hidden while playing; after three runs scoring 210 → 520 → 345, `records` become `[210]`, `[520,210]`, `[520,345,210]`, `#overRank` shows ranks 1 / 1 / 2 and localStorage matches; clicking “查看排行榜” on the game-over screen lists `520 / 345 / 210` with only the current row carrying `.is-current` and a “本局” tag, and `Esc` returns to game over; back in the menu the TOP 5 card matches and both `L` and `#boardBtn` toggle the dialog; records survive a reload; seeding 13 unsorted records plus 2 malformed ones yields `[999,900,880,810,730,640,560,480,420,310]` (10 entries), with only the top 5 on the menu card and all 10 in the dialog |
+| 12. Exception check | No uncaught exceptions throughout | `pageErrors` is empty |
 
-Most recent run (Windows 10, Node.js v26.15.1, headless Edge): **12 passed, 0 failed, about 44–52 seconds**.
+Most recent run (Windows 10, Node.js v26.15.1, headless Edge): **13 passed (12 subtests + top-level runner), 0 failed, about 48–56 seconds**.
 
 ### 10.3 Manual Verification Supplement
 

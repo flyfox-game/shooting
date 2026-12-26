@@ -27,6 +27,7 @@ const KEYS = {
   KeyN: ['KeyN', 'n', 78],
   KeyM: ['KeyM', 'm', 77],
   KeyP: ['KeyP', 'p', 80],
+  KeyL: ['KeyL', 'l', 76],
   Digit1: ['Digit1', '1', 49],
   Digit2: ['Digit2', '2', 50],
   Digit3: ['Digit3', '3', 51],
@@ -640,6 +641,158 @@ test('逐光 · RIFT RUNNER 端到端验收', async (t) => {
     assert.equal(persisted.cardBest, '345');
     assert.equal(persisted.menuBest, '345');
     assert.equal(persisted.active, true);
+  });
+
+  await t.test('本地排行榜：每局自动记录、按得分由高到低展示并跨刷新持久化', async () => {
+    await b.navigate();
+    await b.clearStorageAndReload();
+
+    // 空榜状态
+    const empty = await b.evaluate(`({
+      count: window.__RIFT__.game.records.length,
+      title: document.querySelector('.menu-board__title').textContent,
+      emptyText: (document.querySelector('.menu-board__empty') || {}).textContent || '',
+      hint: document.querySelector('.control-strip').textContent,
+      boardHidden: document.getElementById('screenBoard').hidden,
+    })`);
+    assert.equal(empty.count, 0, '清空本地存储后榜单为空');
+    assert.equal(empty.title, '本地排行榜');
+    assert.ok(empty.emptyText.includes('还没有战绩'), '空榜应显示占位提示：' + empty.emptyText);
+    assert.ok(/L\s*排行榜/.test(empty.hint.replace(/\s+/g, ' ')), '主菜单操作条应标注 L 排行榜：' + empty.hint);
+    assert.equal(empty.boardHidden, true);
+
+    // 依次完成三局（210 → 520 → 345），全部走真实的死亡结算流程
+    const finishRun = async (score, kills, cores) => {
+      await b.evaluate(`(() => { const R = window.__RIFT__; R.freezeSpawns(true); R.clearField(); const g = R.game; g.player.invuln = 0; g.player.x = 0; g.player.vx = 0; g.kills = ${kills}; g.cores = ${cores}; R.setScore(${score}); R.spawnMonster('raptor', 0, 2.4, 1.5); return true; })()`);
+      await b.waitFor('window.__RIFT__.game.state === "gameover"', 6000);
+      await delay(140);
+      return b.evaluate(`({
+        scores: window.__RIFT__.game.records.map((r) => r.score),
+        top: window.__RIFT__.game.records[0],
+        last: window.__RIFT__.game.lastRunRecord,
+        overRank: document.getElementById('overRank').textContent,
+        stored: JSON.parse(localStorage.getItem('rift-runner-records-v1') || '[]').map((r) => r.score),
+      })`);
+    };
+
+    await b.click('#startBtn');
+    await delay(280);
+    assert.equal(await b.evaluate('getComputedStyle(document.getElementById("boardBtn")).display'), 'none', '游戏进行中不显示顶栏榜单按钮');
+    assert.equal(await b.evaluate('getComputedStyle(document.getElementById("menuBoard")).visibility'), 'hidden', '游戏进行中主菜单榜单卡片隐藏');
+
+    const r1 = await finishRun(210, 8, 1);
+    assert.deepEqual(r1.scores, [210], '首局成绩应写入本地排行榜');
+    assert.deepEqual(r1.stored, [210], '排行榜应持久化到 localStorage');
+    assert.equal(r1.last.rank, 1);
+    assert.equal(r1.overRank, '本地排行榜第 1 名');
+    assert.equal(r1.top.difficulty, 'medium');
+    assert.equal(r1.top.kills, 8);
+    assert.equal(r1.top.cores, 1);
+    assert.ok(r1.top.date > 0, '记录应包含达成时间');
+
+    await b.press('Enter');
+    await delay(300);
+    assert.equal((await b.state()).state, 'playing');
+    const r2 = await finishRun(520, 21, 3);
+    assert.deepEqual(r2.scores, [520, 210], '高分应排在前面');
+    assert.equal(r2.last.rank, 1);
+    assert.equal(r2.overRank, '本地排行榜第 1 名');
+
+    await b.press('Enter');
+    await delay(300);
+    const r3 = await finishRun(345, 14, 0);
+    assert.deepEqual(r3.scores, [520, 345, 210], '排行榜应按得分由高到低排序');
+    assert.equal(r3.last.rank, 2);
+    assert.equal(r3.overRank, '本地排行榜第 2 名');
+    assert.deepEqual(r3.stored, [520, 345, 210]);
+
+    // 结束界面打开排行榜：顺序、名次高亮与“本局”标签
+    await b.click('#overBoardBtn');
+    await delay(120);
+    const board = await b.evaluate(`({
+      hidden: document.getElementById('screenBoard').hidden,
+      rows: Array.from(document.querySelectorAll('#boardList .board-row')).map((li) => ({
+        rank: li.querySelector('.board-rank').textContent,
+        score: li.querySelector('.board-score').textContent,
+        current: li.classList.contains('is-current'),
+        tag: (li.querySelector('.board-tag') || {}).textContent || '',
+        text: li.textContent,
+      })),
+      appBoard: document.getElementById('app').dataset.board,
+    })`);
+    assert.equal(board.hidden, false, '点击「查看排行榜」应打开排行榜弹层');
+    assert.equal(board.appBoard, 'open');
+    assert.deepEqual(board.rows.map((r) => r.score), ['520', '345', '210'], '弹层内应按得分从高到低展示');
+    assert.deepEqual(board.rows.map((r) => r.rank), ['01', '02', '03']);
+    assert.deepEqual(board.rows.map((r) => r.current), [false, true, false], '仅本局记录高亮');
+    assert.equal(board.rows[1].tag, '本局');
+    assert.ok(board.rows[0].text.includes('击落 21') && board.rows[0].text.includes('星核 3'), '行内应展示击落与星核数');
+
+    await b.press('Escape');
+    await delay(120);
+    assert.equal(await b.evaluate('document.getElementById("screenBoard").hidden'), true, 'Esc 关闭排行榜');
+    assert.equal((await b.state()).state, 'gameover', '关闭排行榜后仍停留在结束界面');
+
+    // 返回主菜单：右侧卡片展示 TOP 5，L 键与顶栏按钮都能打开完整榜单
+    await b.click('#overMenuBtn');
+    await delay(200);
+    const menuNums = await b.evaluate(`Array.from(document.querySelectorAll('#menuBoard .menu-board__score')).map((el) => el.textContent)`);
+    assert.deepEqual(menuNums, ['520', '345', '210'], '主菜单卡片应展示已记录的成绩');
+    await b.press('KeyL');
+    await delay(120);
+    assert.equal(await b.evaluate('document.getElementById("screenBoard").hidden'), false, 'L 键打开排行榜');
+    assert.equal(await b.evaluate('document.querySelectorAll("#boardList .board-row").length'), 3);
+    await b.press('KeyL');
+    await delay(120);
+    assert.equal(await b.evaluate('document.getElementById("screenBoard").hidden'), true, '再按 L 关闭排行榜');
+    await b.click('#boardBtn');
+    await delay(120);
+    assert.equal(await b.evaluate('document.getElementById("screenBoard").hidden'), false, '顶栏榜单按钮打开排行榜');
+    await b.click('#boardCloseBtn2');
+    await delay(120);
+    assert.equal(await b.evaluate('document.getElementById("screenBoard").hidden'), true);
+
+    // 刷新后记录保留且顺序不变
+    await b.reload();
+    await delay(150);
+    const persisted = await b.evaluate(`({
+      scores: window.__RIFT__.game.records.map((r) => r.score),
+      menuNums: Array.from(document.querySelectorAll('#menuBoard .menu-board__score')).map((el) => el.textContent),
+    })`);
+    assert.deepEqual(persisted.scores, [520, 345, 210], '刷新后排行榜记录应保留');
+    assert.deepEqual(persisted.menuNums, ['520', '345', '210']);
+
+    // 预置 13 条乱序记录 + 2 条脏数据：读取时过滤、降序排序并只保留前 10 名
+    await b.evaluate(`(() => {
+      const base = Date.now();
+      const raw = [150, 900, 420, 880, 310, 640, 999, 120, 560, 730, 250, 810, 480].map((score, i) => ({
+        id: 'seed' + i, score, difficulty: i % 3 === 0 ? 'hard' : (i % 3 === 1 ? 'medium' : 'easy'),
+        kills: i + 1, cores: i % 4, distance: score * 3, elapsed: 20 + i, date: base - i * 60000,
+      }));
+      raw.push({ score: 'not-a-number' }, null);
+      localStorage.setItem('rift-runner-records-v1', JSON.stringify(raw));
+      return true;
+    })()`);
+    await b.reload();
+    await delay(150);
+    const many = await b.evaluate(`(() => {
+      const scores = window.__RIFT__.game.records.map((r) => r.score);
+      return {
+        scores,
+        sorted: scores.every((v, i) => i === 0 || scores[i - 1] >= v),
+        menuNums: Array.from(document.querySelectorAll('#menuBoard .menu-board__score')).map((el) => el.textContent),
+      };
+    })()`);
+    assert.equal(many.scores.length, 10, '本地排行榜最多保留 10 条记录');
+    assert.equal(many.sorted, true, '记录应按得分降序排列');
+    assert.deepEqual(many.scores, [999, 900, 880, 810, 730, 640, 560, 480, 420, 310]);
+    assert.deepEqual(many.menuNums, ['999', '900', '880', '810', '730'], '主菜单卡片只展示前 5 名');
+    await b.click('#boardBtn');
+    await delay(120);
+    const manyRows = await b.evaluate(`Array.from(document.querySelectorAll('#boardList .board-row .board-score')).map((el) => el.textContent)`);
+    assert.deepEqual(manyRows, ['999', '900', '880', '810', '730', '640', '560', '480', '420', '310'], '弹层展示前 10 名且按得分降序');
+    await b.press('Escape');
+    await delay(100);
   });
 
   await t.test('全程无未捕获的运行时异常', () => {

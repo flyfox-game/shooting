@@ -10,6 +10,8 @@ function easeOutBack(t) {
 
 const BEST_KEY = 'rift-runner-best-v1';
 const PREFS_KEY = 'rift-runner-prefs-v1';
+const RECORDS_KEY = 'rift-runner-records-v1';
+const MAX_RECORDS = 10; // 本地排行榜保留前 10 名
 
 function loadBests() {
   try {
@@ -41,6 +43,47 @@ function savePrefs(prefs) {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
   } catch (e) { /* 忽略 */ }
+}
+
+/** 规范化单条战绩记录（容错读取本地存储中的脏数据） */
+function normalizeRecord(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const score = Number(raw.score);
+  if (!Number.isFinite(score)) return null;
+  const date = Number(raw.date);
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : 'r' + (Number.isFinite(date) ? Math.abs(Math.floor(date)) : 0) + '-' + Math.floor(Math.random() * 1e6),
+    score: Math.max(0, Math.round(score)),
+    difficulty: DIFFICULTIES[raw.difficulty] ? raw.difficulty : 'medium',
+    kills: Math.max(0, Math.floor(Number(raw.kills) || 0)),
+    cores: Math.max(0, Math.floor(Number(raw.cores) || 0)),
+    distance: Math.max(0, Math.round(Number(raw.distance) || 0)),
+    elapsed: Math.max(0, Math.round((Number(raw.elapsed) || 0) * 10) / 10),
+    date: Number.isFinite(date) ? date : 0,
+  };
+}
+
+/** 排行榜排序：得分由高到低；同分依次比较里程、击落数与达成时间（先达成者靠前） */
+function sortRecords(list) {
+  list.sort((a, b) => b.score - a.score || b.distance - a.distance || b.kills - a.kills || a.date - b.date);
+  return list;
+}
+
+function loadRecords() {
+  try {
+    const raw = localStorage.getItem(RECORDS_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(arr)) return [];
+    return sortRecords(arr.map(normalizeRecord).filter(Boolean)).slice(0, MAX_RECORDS);
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveRecords(records) {
+  try {
+    localStorage.setItem(RECORDS_KEY, JSON.stringify(records));
+  } catch (e) { /* 本地存储不可用时忽略 */ }
 }
 
 class Game {
@@ -94,6 +137,8 @@ class Game {
     this.lastThreatTier = -1;
 
     this.bests = loadBests();
+    this.records = loadRecords();
+    this.lastRunRecord = null;
     this.prefs = loadPrefs();
     if (DIFFICULTIES[this.prefs.difficulty]) this.difficulty = this.prefs.difficulty;
     this.params = getSpawnParams(this.difficulty, START_SCORE);
@@ -190,6 +235,7 @@ class Game {
     this.deathTimer = 0;
     this.deathStats = null;
     this.newRecord = false;
+    this.lastRunRecord = null;
     this.lastThreatTier = -1;
     this.state = 'playing';
     this.clearInputs();
@@ -334,6 +380,7 @@ class Game {
       this.state = 'gameover';
       this.shake = 0;
       this.newRecord = this._saveBest(this.difficulty, this.score);
+      this.lastRunRecord = this._saveRecord(this.deathStats);
       if (this.ui) this.ui.showGameOver(this, this.deathStats, this.newRecord);
     }
   }
@@ -347,6 +394,31 @@ class Game {
       return true;
     }
     return false;
+  }
+
+  /** 把本局成绩写入本地排行榜（保持得分降序，仅保留前 MAX_RECORDS 名）并返回名次信息 */
+  _saveRecord(stats) {
+    if (!stats) return null;
+    const rec = {
+      id: 'r' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 46656).toString(36),
+      score: Math.max(0, Math.round(Number(stats.score) || 0)),
+      difficulty: DIFFICULTIES[stats.difficulty] ? stats.difficulty : 'medium',
+      kills: Math.max(0, Math.floor(Number(stats.kills) || 0)),
+      cores: Math.max(0, Math.floor(Number(stats.cores) || 0)),
+      distance: Math.max(0, Math.round(Number(stats.distance) || 0)),
+      elapsed: Math.max(0, Math.round((Number(stats.elapsed) || 0) * 10) / 10),
+      date: Date.now(),
+    };
+    const list = this.records.concat(rec);
+    sortRecords(list);
+    const trimmed = list.slice(0, MAX_RECORDS);
+    const idx = trimmed.indexOf(rec);
+    if (idx >= 0) {
+      this.records = trimmed;
+      saveRecords(this.records);
+      return { record: rec, rank: idx + 1, entered: true };
+    }
+    return { record: rec, rank: 0, entered: false };
   }
 
   _refreshThreat() {

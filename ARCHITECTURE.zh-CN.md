@@ -1,7 +1,7 @@
 # 逐光 · RIFT RUNNER — 架构设计文档
 
 > 文档版本：1.1  
-> 对应代码：`index.html`（299 行）、`styles.css`（2251 行，构建产物）、`game.js`（6515 行，构建产物）；开发源码位于 `src/`（9 个脚本模块合计 6,488 行，外加样式源码 2,250 行，共约 8,738 行）；`tests/game.test.mjs`（648 行）、`tools/build.mjs`（54 行）  
+> 对应代码：`index.html`（329 行）、`styles.css`（2717 行，构建产物）、`game.js`（6748 行，构建产物）；开发源码位于 `src/`（9 个脚本模块合计 6,721 行，外加样式源码 2,716 行，共约 9,437 行）；`tests/game.test.mjs`（801 行）、`tools/build.mjs`（54 行）  
 > 语言：简体中文 | [English](./ARCHITECTURE.md)
 
 ---
@@ -58,6 +58,7 @@
 | 追加：写实恐龙 / 峡谷道路与平滑线条 | `src/20-render.js`（`primLoft / primSpine / primEllipsoid`）、`src/30-models.js`（三种放样恐龙、`countershade`）、`src/40-world.js`（`addMountain`、`addRockArch`、`drawGround`、`drawRoad`）、`src/00-config.js`（`THEMES`） | 视觉截图、面数统计与全程无异常 |
 | 追加：连续峡谷岩壁、高墙与直入云霄石塔、不占据路面 | `src/40-world.js`（`addCanyonWall`、`getCanyonPhases`、`wrapBump`、`addMountain` 石塔、`buildSceneryChunk`）、LOD 提交 | 第 7 组：非石拱区块最小 \|x\| ≥ 14.0、石拱跨路净空、存在 ≥ 54 高峰 |
 | 追加：静音切换按键 `M` | `src/70-ui.js`（`onKeyDown` 的 `KeyM`、`toggleSound`、`updateSoundUI`）、`index.html`（HUD / 菜单 / 暂停提示与按钮 `M` 角标） | 第 9 组：`M` 静音与四处提示文案 |
+| 追加：本地排行榜（按得分由高到低） | `src/60-game.js`（`RECORDS_KEY`、`loadRecords` / `saveRecords` / `normalizeRecord` / `sortRecords`、`_saveRecord`）、`src/70-ui.js`（`renderMenuBoard`、`renderBoard`、`openBoard` / `closeBoard`）、`index.html`（`#menuBoard`、`#screenBoard`、`#boardBtn`、`#overRank`、`#overBoardBtn`） | 第 11 组：空榜、自动记录、降序排序、同分与脏数据、前 10 截断、TOP 5 卡片、弹层与「本局」高亮、刷新持久化 |
 
 ---
 
@@ -149,10 +150,10 @@ src/00-config.js ─┐
 src/10-audio.js  ─┤
 src/20-render.js ─┤
 src/30-models.js ─┤   tools/build.mjs（仅 Node 内置模块）
-src/40-world.js  ─┼──────────────────────────────────────► game.js（241.7 KB，经典脚本 + IIFE）
+src/40-world.js  ─┼──────────────────────────────────────► game.js（251.4 KB，经典脚本 + IIFE）
 src/50-effects.js─┤
 src/60-game.js   ─┤
-src/70-ui.js     ─┤   src/styles.css + assets/fonts/*.woff2 ─► styles.css（305.4 KB，字体转 base64）
+src/70-ui.js     ─┤   src/styles.css + assets/fonts/*.woff2 ─► styles.css（315.1 KB，字体转 base64）
 src/80-main.js   ─┘
 ```
 
@@ -656,18 +657,19 @@ mesh = {
 | 画布与全屏叠加 | `#scene`、`.vignette`、`#speedVignette`、`#damageFlash`、`#goldFlash` | 3D 画面、暗角、速度晕影、撞击红闪、星核金闪 |
 | 动态反馈层 | `#floatLayer`、`#reticle` + `#reticleLabel`、`#alert`、`#toast` | 浮动得分文字、准星与锁定标签、障碍预警条、短提示条 |
 | 顶部 HUD | `.hud-top`（品牌 + `#scoreValue` + `#scoreDelta`） | 左上品牌与超大得分；菜单与结束状态隐藏 |
-| 右上操作区 | `.top-actions`（`#themeDay`、`#themeNight`、`#soundBtn`、`#pauseBtn` 与 `a.github-link`） | 昼夜分段开关、声音开关、暂停与 GitHub 源码图标；`z-index: 30` 高于所有弹层，菜单 / 暂停 / 结束状态均可操作；暂停按钮仅在游戏与暂停状态显示。GitHub 图标仿照 `tank-war` 顶栏外链实现：内联 SVG 八爪猫图标 + `target="_blank"` + `rel="noopener noreferrer"`，`href` 与 `title` 指向 `https://github.com/flyfox-game/shooting.git`，悬停时提亮并切到更深的毛玻璃面板，点击区域 38px（移动端 34px、横屏 30px） |
+| 右上操作区 | `.top-actions`（`#themeDay`、`#themeNight`、`#soundBtn`、`#pauseBtn`、`#boardBtn` 与 `a.github-link`） | 昼夜分段开关、声音开关、暂停、本地排行榜「榜单」按钮与 GitHub 源码图标；「榜单」按钮带奖杯图标与文字，仅在主菜单与结束界面显示（游戏中 / 暂停 / 死亡演出时隐藏）；`z-index: 30` 高于所有弹层，菜单 / 暂停 / 结束状态均可操作；暂停按钮仅在游戏与暂停状态显示。GitHub 图标仿照 `tank-war` 顶栏外链实现：内联 SVG 八爪猫图标 + `target="_blank"` + `rel="noopener noreferrer"`，`href` 与 `title` 指向 `https://github.com/flyfox-game/shooting.git`，悬停时提亮并切到更深的毛玻璃面板，点击区域 38px（移动端 34px、横屏 30px） |
 | 底部 HUD | `.hud-speed`（`#speedValue`、`#speedFill`、`#speedBar`、`#speedState`）、`.hud-threat`（`#threatSegs` 9 段、`#threatLevel`、`#threatMul`、`#killCount`、`#coreCount`、`#threatNext`）、`#hudHints` | 航速与动态威胁面板、操作提示条 |
-| 主菜单 | `#screenMenu`（`.menu`：标题 Logo、引导文案、`.diff-card × 3`、`#startBtn`、`#menuBest`、`#menuStats`、操作条与规则摘要） | 海报式左栏；右侧留给实时 3D 峡谷 |
+| 主菜单 | `#screenMenu`（`.menu`：标题 Logo、引导文案、`.diff-card × 3`、`#startBtn`、`#menuBest`、`#menuStats`、操作条与规则摘要；`#menuBoard`） | 海报式左栏；右侧留给实时 3D 峡谷，宽屏（> 1180px 且高度 > 600px）时右上方悬浮 `#menuBoard` 本地排行榜 TOP 5 卡片（宽 292px，含名次、得分、难度、击落数、里程、日期与「查看完整榜单」按钮），非菜单状态淡出隐藏 |
 | 暂停 | `#screenPause`（`#pauseScore`、`#resumeBtn`、`#restartFromPauseBtn`、`#menuFromPauseBtn`） | `role="dialog" aria-modal="true"`；打开时聚焦「继续航程」 |
-| 结束 | `#screenOver`（`#overCause`、`#finalScore`、`#recordTag`、`#statKills/Cores/Hits/Dist/Time/Diff`、`#overBest`、`#overPrevBest`、`#againBtn`、`#overMenuBtn`） | 结算面板；打开时聚焦「再战一局」 |
+| 结束 | `#screenOver`（`#overCause`、`#finalScore`、`#recordTag`、`#statKills/Cores/Hits/Dist/Time/Diff`、`#overBest`、`#overPrevBest`、`#overRank`、`#againBtn`、`#overBoardBtn`、`#overMenuBtn`） | 结算面板；`#overRank` 显示「本地排行榜第 N 名」或「本局未进入本地排行榜前 10 名」；打开时聚焦「再战一局」 |
+| 排行榜弹层 | `#screenBoard`（`.dialog--board`：`#boardCloseBtn`、`#boardCloseBtn2`、`#boardList`、`#boardEmpty`、`.board-foot`） | `role="dialog" aria-modal="true"` 的居中弹层，`z-index: 40` 盖住顶栏；按得分降序展示前 10 名（名次、得分、难度徽标、击落 / 星核 / 里程 / 存活时间、日期），前三名有金 / 银 / 铜左边框；从结束界面打开时高亮 `.is-current` 并显示「本局」标签；`#app[data-board="open"]` 标记打开状态；支持点击遮罩、`Esc`、`L`、`Enter` 关闭 |
 | 触屏 | `#touchControls`（四个方向 `.tbtn` + `.tbtn-fire`） | 仅在游戏状态且 `(hover: none)` / `(pointer: coarse)` / 宽度 ≤ 820px 时显示 |
 
 `#app[data-state]` 通过 CSS 属性选择器统一控制 HUD、准星与弹层显隐；`<html data-theme>` 控制整套 CSS 变量。`<head>` 中的内联脚本在样式加载前读取 `rift-runner-prefs-v1` 的 `theme`，避免首屏主题闪烁。
 
 ### 7.2 键盘分发表
 
-所有按键在 `window` 的 `keydown` 中先调用 `audio.unlock()`；带 `Ctrl/Meta/Alt` 时忽略。`N`（昼夜）与 `M`（静音）任意状态有效（`M` 在长按重复时只触发一次）。`toggleSound` 会同步更新右上角按钮（`M` 角标、斜线喇叭图标、`aria-pressed`、`title` 与「音效 开 / 关」）并弹出 toast；HUD 底部提示、主菜单操作条与暂停弹层都标注 `M 静音` / `M 静音 / 恢复声音`。
+所有按键在 `window` 的 `keydown` 中先调用 `audio.unlock()`；带 `Ctrl/Meta/Alt` 时忽略。`N`（昼夜）与 `M`（静音）任意状态有效（`M` 在长按重复时只触发一次）。`L`（排行榜）在主菜单与结束界面有效；排行榜弹层打开时优先拦截 `Esc` / `L` / `Enter` / `Space` 关闭弹层，其余按键直接返回。`toggleSound` 会同步更新右上角按钮（`M` 角标、斜线喇叭图标、`aria-pressed`、`title` 与「音效 开 / 关」）并弹出 toast；HUD 底部提示、主菜单操作条与暂停弹层都标注 `M 静音` / `M 静音 / 恢复声音`。
 
 | 状态 | 按键 | 行为 |
 | --- | --- | --- |
@@ -677,6 +679,8 @@ mesh = {
 | `menu` | `ArrowLeft/Right` 或 `A/D` | 循环切换难度并刷新菜单 |
 | `menu` | `1` / `2` / `3` | 直接选择简单 / 中等 / 困难 |
 | `menu` | `Enter` | 开始游戏（即便焦点停留在难度或主题按钮上；`Space` 仅在焦点不在按钮上时开始） |
+| `menu` / `gameover` | `L` | 打开本地排行榜弹层（播放点击音） |
+| 排行榜弹层打开 | `Esc` / `L` / `Enter` / `Space` | 关闭弹层，焦点归还打开前的元素；其余按键被忽略 |
 | `gameover` | `Enter` | 以当前难度重新开始 |
 | `gameover` | `Escape` | 返回主菜单 |
 
@@ -722,6 +726,15 @@ mesh = {
 - 触屏按钮使用 `touch-action: none`、`user-select: none` 与 `pointercancel` / `lostpointercapture` 兜底释放；`contextmenu` 被阻止。
 - `visibilitychange` 隐藏页面时自动暂停；`window.blur` 清空所有按键与鼠标按住状态。
 
+### 7.6 本地排行榜
+
+- **记录时机**：`Game.updateDying` 在死亡演出结束（进入 `gameover`）时依次调用 `_saveBest` 与 `_saveRecord(this.deathStats)`；后者生成本局记录（`id`、`score`、`difficulty`、`kills`、`cores`、`distance`、`elapsed`、`date`），与已有记录合并 → `sortRecords`（得分降序，其次里程、击落数降序，达成时间升序）→ 截取前 `MAX_RECORDS = 10` 条。进入前 10 时写回 `localStorage` 并把 `{ record, rank, entered }` 存入 `game.lastRunRecord`；未进入时只保留 `game.lastRunRecord = { rank: 0, entered: false }`，不改写榜单。
+- **读取与容错**：`loadRecords()` 在 `Game` 构造时调用：非数组回退 `[]`；`normalizeRecord` 丢弃无法解析得分的条目，并为缺失字段补默认值（难度非法回退 `medium`、数值截断为非负）；读入后同样排序并截断到 10 条。
+- **主菜单卡片**：`UI.refreshMenu()` 末尾调用 `renderMenuBoard()`，从 `game.records` 取前 5 条渲染 `#menuBoard`；空榜显示「还没有战绩，完成一局后自动记录」；点击「查看完整榜单」通过事件委托调用 `openBoard()`。`#app:not([data-state="menu"])` 时卡片淡出并禁用点击，宽度 ≤ 1180px 或高度 ≤ 600px 时 `display: none`。
+- **完整榜单弹层**：`openBoard()` 仅在 `menu` / `gameover` 状态可用：记录当前焦点 → `renderBoard()` 以 DOM API（`createElement` / `textContent`）生成行 → 显示 `#screenBoard` 并在 `#app` 上写入 `data-board="open"`；`closeBoard()` 隐藏弹层、恢复焦点，可传入 `playSound = false` 供 `onGameStart` / `onMenu` / `showGameOver` 强制静默关闭。
+- **结束界面**：`showGameOver()` 根据 `game.lastRunRecord` 写入 `#overRank`（进入前 10 显示「本地排行榜第 N 名」，否则提示未上榜）；「查看排行榜」按钮（`#overBoardBtn`）打开弹层时，`renderBoard()` 用 `lastRunRecord.record.id` 匹配并高亮「本局」行。
+- **日期格式**：`formatRecordDate(ts)` 将时间戳格式化为本地时间 `MM-DD HH:mm`，缺失或非法时间显示 `—`。
+
 ---
 
 ## 8. 数据持久化与调试接口
@@ -732,6 +745,7 @@ mesh = {
 | --- | --- | --- | --- |
 | `rift-runner-best-v1` | `{ "easy": number, "medium": number, "hard": number }` | `loadBests` / `saveBests`（`src/60-game.js`） | 全部包裹在 `try/catch` 中，不可用时退化为内存对象 |
 | `rift-runner-prefs-v1` | `{ "difficulty": "easy"\|"medium"\|"hard", "theme": "day"\|"night" }` | `loadPrefs` / `savePrefs`；`<head>` 内联脚本仅读取 `theme` | 同上；解析结果非对象时使用 `{}` |
+| `rift-runner-records-v1` | `[{ "id": string, "score": number, "difficulty": "easy"\|"medium"\|"hard", "kills": number, "cores": number, "distance": number, "elapsed": number, "date": epochMs }]`，按 `score` 降序（同分依次按 `distance`、`kills` 降序与 `date` 升序），最多 10 条 | `loadRecords` / `saveRecords`、`normalizeRecord`、`sortRecords`（`src/60-game.js`）；`Game._saveRecord` 写入 | 同上；非数组回退 `[]`，无法解析得分的条目被过滤，缺失字段补默认值，读入时自动排序并截断到 10 条 |
 
 - 分数更新只发生在 `updateDying` 进入 `gameover` 时：`_saveBest(diff, score)` 记录 `lastPrevBest`，若 `score > prev` 则写回并返回 `true`（UI 显示「新纪录」）。
 - 偏好实时写入：切换难度、切换昼夜、开始游戏时。
@@ -764,8 +778,8 @@ mesh = {
 | 步骤 | 说明 | 产物 |
 | --- | --- | --- |
 | 1 | 列出 `src/` 中匹配 `/^\d+-.*\.js$/` 的文件并按名称排序 → `00-config … 80-main`；逐文件添加分隔注释并去除首尾空白 | 合并体 |
-| 2 | 前置 7 行说明 banner，包入 `(function () { 'use strict'; … })();` | `game.js`（约 242 KB，6,515 行） |
-| 3 | 读取 `src/styles.css`，将 5 个字体占位符替换为 `assets/fonts/*.woff2` 的 base64 Data URI | `styles.css`（约 305 KB，2,251 行） |
+| 2 | 前置 7 行说明 banner，包入 `(function () { 'use strict'; … })();` | `game.js`（约 251 KB，6,748 行） |
+| 3 | 读取 `src/styles.css`，将 5 个字体占位符替换为 `assets/fonts/*.woff2` 的 base64 Data URI | `styles.css`（约 315 KB，2,717 行） |
 
 脚本仅导入 `node:fs`、`node:path`、`node:url`，不依赖任何 npm 包。当前交付物的大小随文件头部与字体子集变化略有浮动。
 
@@ -816,9 +830,10 @@ Page.enable / Runtime.enable / Emulation.setDeviceMetricsOverride(1440×900, dpr
 | 8. 实际动态生成 | 相同 4 秒内低分与高分生成对比 | 困难难度下 100 分 4 秒生成数 `low`，1300 分 `high ≥ 1.4 × low`；按当前存活恐龙统计的最高速度 `high > low + 3`；`high.tier > low.tier` |
 | 9. 暂停与静音 | 键盘 / 按钮暂停、冻结、静音与快捷键提示 | `P` 后 `paused`、弹层显示、`audio.paused`、350ms 内 `elapsed` 不变、按钮文案变「继续」；`P` 与按钮可恢复；`M` 与点击按钮切换静音并更新 `aria-pressed` /「音效 关」；HUD 提示、主菜单操作条与暂停弹层均含 `M 静音`，声音按钮含 `M` 角标且 `title` 含 `(M)` |
 | 10. 死亡、结算与持久化 | 死亡演出、结算字段、音乐持续、重开、最高分、跨刷新持久化 | 生成翼龙触碰后经历 `dying → gameover`，`gameOver` 音效；标题「任务终止」、原因含「翼龙」、最终得分滚动到 345、新纪录显示且最高纪录 345；结束界面 `audio.state === 'running'`、`level > 0.0005`、700ms 后 `step` 变化；`Enter` 重开回到 100 分；二次低分死亡不显示新纪录；返回机库显示 345；`reload()` 后难度、最高分、卡片最高分与激活态保留 |
-| 11. 异常检查 | 全程未捕获异常 | `pageErrors` 为空数组 |
+| 11. 本地排行榜 | 空榜提示、每局自动记录、按得分降序、同分与脏数据、前 10 截断、各入口打开弹层、本局高亮与持久化 | 清空存储后 `game.records.length === 0`、`#menuBoard` 显示占位提示、操作条含「L 排行榜」；游戏中 `#boardBtn` 与菜单卡片隐藏；连续三局 210 → 520 → 345 后 `records` 依次为 `[210]`、`[520,210]`、`[520,345,210]`，`#overRank` 分别显示第 1 / 1 / 2 名，localStorage 同步；结束界面点击「查看排行榜」弹层行序 `520 / 345 / 210`、仅本局行 `.is-current` 且含「本局」标签，`Esc` 关闭后仍在结束界面；返回主菜单后 TOP 5 卡片同步，`L` 键与 `#boardBtn` 均可开关弹层；刷新后记录保留；预置 13 条乱序记录 + 2 条脏数据后刷新得到 `[999,900,880,810,730,640,560,480,420,310]` 共 10 条，菜单只显示前 5 条，弹层显示 10 条 |
+| 12. 异常检查 | 全程未捕获异常 | `pageErrors` 为空数组 |
 
-最近一次运行（Windows 10、Node.js v26.15.1、Edge 无头模式）结果：**12 项全部通过，0 失败，耗时约 44–52 秒**。
+最近一次运行（Windows 10、Node.js v26.15.1、Edge 无头模式）结果：**13 项全部通过（12 个子测试 + 顶层验收），0 失败，耗时约 48–56 秒**。
 
 ### 10.3 手工验证补充
 

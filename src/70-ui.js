@@ -9,6 +9,15 @@ const KEY_ACTIONS = {
 
 const PREVENT_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space']);
 
+/** 本地排行榜记录的日期显示：MM-DD HH:mm */
+function formatRecordDate(ts) {
+  const t = Number(ts);
+  if (!Number.isFinite(t) || t <= 0) return '—';
+  const d = new Date(t);
+  const pad = (n) => String(n).padStart(2, '0');
+  return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+
 class UI {
   constructor(game) {
     this.game = game;
@@ -69,6 +78,15 @@ class UI {
       overPrevBest: id('overPrevBest'),
       againBtn: id('againBtn'),
       overMenuBtn: id('overMenuBtn'),
+      overBoardBtn: id('overBoardBtn'),
+      overRank: id('overRank'),
+      boardBtn: id('boardBtn'),
+      screenBoard: id('screenBoard'),
+      boardList: id('boardList'),
+      boardEmpty: id('boardEmpty'),
+      boardCloseBtn: id('boardCloseBtn'),
+      boardCloseBtn2: id('boardCloseBtn2'),
+      menuBoard: id('menuBoard'),
       toast: id('toast'),
       metaTheme: document.querySelector('meta[name="theme-color"]'),
     };
@@ -94,6 +112,8 @@ class UI {
     this.goldTimer = 0;
     this.toastTimer = 0;
     this.countRaf = 0;
+    this.boardOpen = false;
+    this.boardReturnFocus = null;
 
     this._onKeyDown = this.onKeyDown.bind(this);
     this._onKeyUp = this.onKeyUp.bind(this);
@@ -154,6 +174,17 @@ class UI {
     e.overMenuBtn.addEventListener('click', () => {
       this.audio.playClick();
       g.backToMenu();
+    });
+    // 本地排行榜：顶栏按钮、结束界面按钮、主菜单卡片与弹层关闭
+    e.boardBtn.addEventListener('click', () => this.openBoard());
+    e.overBoardBtn.addEventListener('click', () => this.openBoard());
+    e.menuBoard.addEventListener('click', (ev) => {
+      if (ev.target && ev.target.closest && ev.target.closest('[data-board-open]')) this.openBoard();
+    });
+    e.boardCloseBtn.addEventListener('click', () => this.closeBoard());
+    e.boardCloseBtn2.addEventListener('click', () => this.closeBoard());
+    e.screenBoard.addEventListener('pointerdown', (ev) => {
+      if (ev.target === e.screenBoard) this.closeBoard();
     });
 
     // 触屏按钮
@@ -246,6 +277,20 @@ class UI {
     }
 
     const g = this.game;
+    if (this.boardOpen) {
+      if (code === 'Escape' || code === 'KeyL' || code === 'Enter' || code === 'NumpadEnter' || code === 'Space') {
+        ev.preventDefault();
+        if (!ev.repeat) this.closeBoard();
+      }
+      return;
+    }
+    if (code === 'KeyL') {
+      if (!ev.repeat && (g.state === 'menu' || g.state === 'gameover')) {
+        ev.preventDefault();
+        this.openBoard();
+      }
+      return;
+    }
     if (g.state === 'playing') {
       const act = KEY_ACTIONS[code];
       if (act) {
@@ -390,11 +435,115 @@ class UI {
     const p = getSpawnParams(g.difficulty, START_SCORE);
     const waveStr = p.waveMax > p.waveMin ? p.waveMin + '–' + p.waveMax : String(p.waveMin);
     this.el.menuStats.textContent = '首波 ' + waveStr + ' 只 · 速度 ' + Math.round(p.monsterSpeedMin) + '–' + Math.round(p.monsterSpeedMax) + ' · 同屏上限 ' + p.maxAlive;
+    this.renderMenuBoard();
+  }
+
+  // ───────────────────────── 本地排行榜 ─────────────────────────
+
+  /** 渲染主菜单右侧的 TOP 5 预览卡片 */
+  renderMenuBoard() {
+    const box = this.el.menuBoard;
+    if (!box) return;
+    const list = (this.game.records || []).slice(0, 5);
+    let rows = '';
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      const d = DIFFICULTIES[r.difficulty] || DIFFICULTIES.medium;
+      rows += '<li class="menu-board__row' + (i === 0 ? ' is-top' : '') + '">' +
+        '<span class="menu-board__rank">' + (i + 1) + '</span>' +
+        '<strong class="menu-board__score">' + r.score + '</strong>' +
+        '<span class="menu-board__diff" data-diff="' + r.difficulty + '">' + d.name + '</span>' +
+        '<span class="menu-board__meta">击落 ' + r.kills + ' · ' + r.distance + ' m · ' + formatRecordDate(r.date) + '</span>' +
+        '</li>';
+    }
+    box.innerHTML =
+      '<div class="menu-board__head"><span class="menu-board__title">本地排行榜</span><span class="menu-board__sub">TOP 5 · 按得分</span></div>' +
+      (list.length
+        ? '<ol class="menu-board__list">' + rows + '</ol>'
+        : '<p class="menu-board__empty">还没有战绩，完成一局后自动记录。</p>') +
+      '<button type="button" class="menu-board__more" data-board-open><span>查看完整榜单</span><kbd>L</kbd></button>';
+  }
+
+  /** 渲染排行榜弹层（前 10 名，按得分由高到低；结束界面打开时高亮“本局”） */
+  renderBoard() {
+    const g = this.game;
+    const list = Array.isArray(g.records) ? g.records : [];
+    const highlight = g.state === 'gameover' && g.lastRunRecord && g.lastRunRecord.entered ? g.lastRunRecord.record.id : null;
+    const ol = this.el.boardList;
+    ol.replaceChildren();
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      const d = DIFFICULTIES[r.difficulty] || DIFFICULTIES.medium;
+      const li = document.createElement('li');
+      li.className = 'board-row' + (i < 3 ? ' is-podium is-podium-' + (i + 1) : '') + (r.id === highlight ? ' is-current' : '');
+      li.dataset.rank = String(i + 1);
+      const rank = document.createElement('span');
+      rank.className = 'board-rank';
+      rank.textContent = String(i + 1).padStart(2, '0');
+      const score = document.createElement('strong');
+      score.className = 'board-score';
+      score.textContent = String(r.score);
+      const info = document.createElement('span');
+      info.className = 'board-info';
+      const diff = document.createElement('em');
+      diff.className = 'board-diff';
+      diff.dataset.diff = r.difficulty;
+      diff.textContent = d.name;
+      const meta = document.createElement('span');
+      meta.className = 'board-meta';
+      meta.textContent = '击落 ' + r.kills + ' · 星核 ' + r.cores + ' · ' + r.distance + ' m · ' + Number(r.elapsed).toFixed(1) + ' s';
+      info.append(diff, meta);
+      const side = document.createElement('span');
+      side.className = 'board-side';
+      const date = document.createElement('span');
+      date.className = 'board-date';
+      date.textContent = formatRecordDate(r.date);
+      side.append(date);
+      if (r.id === highlight) {
+        const tag = document.createElement('b');
+        tag.className = 'board-tag';
+        tag.textContent = '本局';
+        side.append(tag);
+      }
+      li.append(rank, score, info, side);
+      ol.append(li);
+    }
+    ol.hidden = list.length === 0;
+    this.el.boardEmpty.hidden = list.length > 0;
+  }
+
+  openBoard() {
+    const g = this.game;
+    if (this.boardOpen) return;
+    if (g.state !== 'menu' && g.state !== 'gameover') return;
+    this.audio.unlock();
+    this.audio.playClick();
+    this.boardOpen = true;
+    this.boardReturnFocus = document.activeElement && document.activeElement.focus ? document.activeElement : null;
+    this.renderBoard();
+    this.el.screenBoard.hidden = false;
+    this.app.dataset.board = 'open';
+    if (this.el.boardCloseBtn && this.el.boardCloseBtn.focus) this.el.boardCloseBtn.focus({ preventScroll: true });
+  }
+
+  closeBoard(playSound = true) {
+    if (!this.boardOpen) return;
+    if (playSound) this.audio.playClick();
+    this.boardOpen = false;
+    this.el.screenBoard.hidden = true;
+    delete this.app.dataset.board;
+    const rf = this.boardReturnFocus;
+    this.boardReturnFocus = null;
+    this.blurActive();
+    if (rf && rf.focus && document.contains(rf)) {
+      try { rf.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+    }
   }
 
   // ───────────────────────── 游戏事件回调 ─────────────────────────
 
   onGameStart(game) {
+    this.closeBoard(false);
     this.blurActive();
     this.el.screenMenu.hidden = true;
     this.el.screenPause.hidden = true;
@@ -417,6 +566,7 @@ class UI {
   }
 
   onMenu(game) {
+    this.closeBoard(false);
     this.el.screenMenu.hidden = false;
     this.el.screenPause.hidden = true;
     this.el.screenOver.hidden = true;
@@ -495,6 +645,7 @@ class UI {
   }
 
   showGameOver(game, stats, newRecord) {
+    this.closeBoard(false);
     this.app.dataset.state = 'gameover';
     this.el.screenPause.hidden = true;
     const d = DIFFICULTIES[stats.difficulty] || DIFFICULTIES.medium;
@@ -511,6 +662,16 @@ class UI {
     this.el.overBest.textContent = best ? String(best) : '—';
     this.el.overPrevBest.textContent = prev ? String(prev) : '—';
     this.el.recordTag.hidden = !newRecord;
+    // 本地排行榜名次
+    const lr = game.lastRunRecord;
+    if (lr && lr.entered) {
+      this.el.overRank.innerHTML = '本地排行榜第 <strong>' + lr.rank + '</strong> 名';
+      this.el.overRank.classList.remove('is-miss');
+    } else if (lr) {
+      this.el.overRank.textContent = '本局未进入本地排行榜前 ' + MAX_RECORDS + ' 名';
+      this.el.overRank.classList.add('is-miss');
+    }
+    this.el.overRank.hidden = !lr;
     this.setAlert(false);
     this.hideReticleLock();
     this.el.screenOver.hidden = false;

@@ -672,6 +672,12 @@ button:focus-visible {
   display: none;
 }
 
+#app[data-state="playing"] #boardBtn,
+#app[data-state="paused"] #boardBtn,
+#app[data-state="dying"] #boardBtn {
+  display: none;
+}
+
 /* ───────────────────────── 警示条 ───────────────────────── */
 
 .alert {
@@ -1736,6 +1742,432 @@ button:focus-visible {
   color: var(--muted);
 }
 
+/* ───────────────────────── 本地排行榜 ───────────────────────── */
+
+/* 主菜单右侧的 TOP 5 预览卡片 */
+.menu-board {
+  position: absolute;
+  top: clamp(74px, 10vh, 92px);
+  right: clamp(16px, 2.8vw, 40px);
+  z-index: 12;
+  width: 292px;
+  padding: 14px 16px 10px;
+  pointer-events: auto;
+  background: linear-gradient(155deg, var(--panel-strong), var(--panel));
+  border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+  transition: opacity 0.3s ease, transform 0.3s ease, visibility 0.3s;
+}
+
+.menu-board::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 46px;
+  height: 3px;
+  background: var(--accent);
+}
+
+#app:not([data-state="menu"]) .menu-board {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-6px);
+  pointer-events: none;
+}
+
+.menu-board__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.menu-board__title {
+  font-family: "Smiley Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 19px;
+  line-height: 1.2;
+  letter-spacing: 0.1em;
+  color: var(--paper);
+}
+
+.menu-board__sub {
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: 0.12em;
+  color: var(--accent-text);
+  white-space: nowrap;
+}
+
+.menu-board__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.menu-board__row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  grid-template-areas: "rank score diff" "rank meta meta";
+  column-gap: 9px;
+  row-gap: 1px;
+  align-items: center;
+  padding: 6px 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.menu-board__row:first-child {
+  border-top: 0;
+}
+
+.menu-board__rank {
+  grid-area: rank;
+  align-self: center;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-weight: 800;
+  font-size: 21px;
+  line-height: 1;
+  color: var(--muted);
+  text-align: center;
+}
+
+.menu-board__score {
+  grid-area: score;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-weight: 800;
+  font-size: 25px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-board__row.is-top .menu-board__rank,
+.menu-board__row.is-top .menu-board__score {
+  color: var(--gold);
+}
+
+.menu-board__diff {
+  grid-area: diff;
+  justify-self: end;
+  font-style: normal;
+  padding: 1px 7px 2px;
+  font-family: "Smiley Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 12px;
+  line-height: 1.3;
+  letter-spacing: 0.08em;
+  color: var(--paper-dim);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.menu-board__diff[data-diff="easy"],
+.board-diff[data-diff="easy"] {
+  color: var(--up);
+}
+
+.menu-board__diff[data-diff="medium"],
+.board-diff[data-diff="medium"] {
+  color: var(--accent-text);
+}
+
+.menu-board__diff[data-diff="hard"],
+.board-diff[data-diff="hard"] {
+  color: var(--down);
+}
+
+.menu-board__meta {
+  grid-area: meta;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.menu-board__empty {
+  margin: 4px 0 6px;
+  padding: 10px 0 8px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--muted);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.menu-board__more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 9px 2px 2px;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--line);
+  color: var(--accent-text);
+  font-family: "Smiley Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  text-align: left;
+  transition: color 0.2s ease;
+}
+
+.menu-board__more:hover {
+  color: var(--paper);
+}
+
+.menu-board__more kbd {
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  font-size: 12.5px;
+}
+
+/* 结束界面的排行榜名次 */
+.over-rank {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--accent-text);
+}
+
+.over-rank strong {
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-weight: 800;
+  font-size: 20px;
+  letter-spacing: 0.02em;
+  color: var(--paper);
+  margin: 0 3px;
+}
+
+.over-rank.is-miss {
+  color: var(--muted);
+}
+
+/* 排行榜弹层 */
+#screenBoard {
+  z-index: 40;
+}
+
+.dialog--board {
+  width: min(820px, 94vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  padding: 28px 32px 24px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.board-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.dialog__title--board {
+  margin: 4px 0 0;
+  font-size: clamp(40px, 4.2vw, 56px);
+}
+
+.board-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 11px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line-strong);
+  color: var(--paper-dim);
+  cursor: pointer;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.board-close:hover {
+  background: var(--panel-strong);
+  color: var(--paper);
+}
+
+.board-close kbd {
+  min-width: 26px;
+  height: 22px;
+  font-size: 13px;
+}
+
+.board-lead {
+  margin: 8px 0 14px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+.board-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.board-row {
+  display: grid;
+  grid-template-columns: 44px 94px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 14px 9px 8px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--line);
+  border-left: 3px solid transparent;
+}
+
+.board-row.is-podium-1 {
+  border-left-color: var(--gold);
+  background: linear-gradient(90deg, rgba(255, 209, 102, 0.16), rgba(255, 255, 255, 0.04));
+}
+
+.board-row.is-podium-2 {
+  border-left-color: #cfd8e3;
+}
+
+.board-row.is-podium-3 {
+  border-left-color: #d9965b;
+}
+
+.board-row.is-current {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.board-rank {
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-weight: 800;
+  font-size: 25px;
+  line-height: 1;
+  color: var(--muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.is-podium-1 .board-rank { color: var(--gold); }
+.is-podium-2 .board-rank { color: #dfe7f0; }
+.is-podium-3 .board-rank { color: #e2a273; }
+
+.board-score {
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-weight: 800;
+  font-size: 31px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+
+.board-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.board-diff {
+  font-style: normal;
+  padding: 2px 8px 1px;
+  font-family: "Smiley Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+  line-height: 1.3;
+  letter-spacing: 0.08em;
+  color: var(--paper);
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.board-meta {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--paper-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board-side {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.board-date {
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.board-tag {
+  padding: 2px 7px 1px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-family: "Smiley Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 1.3;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.board-empty {
+  margin: 14px 0;
+  padding: 24px 16px;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+  border: 1px dashed var(--line-strong);
+}
+
+.board-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.board-foot__note {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.board-foot__note code {
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--paper-dim);
+}
+
+.board-foot .btn-ghost {
+  height: 40px;
+  padding: 0 18px;
+  font-size: 16px;
+}
+
 /* ───────────────────────── 触屏控制 ───────────────────────── */
 
 .touch-controls {
@@ -2248,4 +2680,38 @@ button:focus-visible {
   .touch-pad { grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(2, 46px); }
   .tbtn-fire { width: 78px; height: 78px; font-size: 22px; }
   .toast { bottom: 96px; }
+}
+
+/* ───────────────────────── 排行榜响应式 ───────────────────────── */
+
+@media (max-width: 1180px), (max-height: 600px) {
+  .menu-board {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .dialog--board {
+    padding: 22px 16px 18px;
+  }
+  .board-lead {
+    font-size: 12px;
+    margin: 6px 0 10px;
+  }
+  .board-row {
+    grid-template-columns: 34px 70px minmax(0, 1fr);
+    grid-template-areas:
+      "rank score side"
+      "rank info info";
+    column-gap: 8px;
+    row-gap: 4px;
+    padding: 8px 10px 8px 4px;
+  }
+  .board-rank { grid-area: rank; font-size: 21px; }
+  .board-score { grid-area: score; font-size: 26px; }
+  .board-info { grid-area: info; }
+  .board-side { grid-area: side; }
+  .board-meta { white-space: normal; }
+  .board-date { font-size: 13px; }
+  .board-foot { justify-content: center; }
 }

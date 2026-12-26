@@ -123,7 +123,7 @@ class UI {
     this.boardOpen = false;
     this.boardReturnFocus = null;
     this.lastOver = null;
-    this.share = { open: false, opening: false, token: 0, text: '', blob: null, returnFocus: null, sharing: false, inerted: null };
+    this.share = { open: false, opening: false, token: 0, gen: 0, text: '', blob: null, returnFocus: null, sharing: false, inerted: null };
 
     this._onKeyDown = this.onKeyDown.bind(this);
     this._onKeyUp = this.onKeyUp.bind(this);
@@ -627,14 +627,36 @@ class UI {
     return text + '。';
   }
 
+  /** 在当前画布上绘制海报（重新读取当前主题与结算数据，重置画布尺寸即清空旧图） */
+  drawSharePoster(payload) {
+    const cv = this.el.shareCanvas;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return false;
+    cv.width = SHARE_CARD.width;
+    cv.height = SHARE_CARD.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    renderShareCard(ctx, payload, this.el.canvas);
+    return true;
+  }
+
+  /** 弹层打开期间主题变化（按 N）时按新主题重绘海报、刷新描述并重新生成 Blob */
+  refreshSharePoster() {
+    if (!this.share.open) return;
+    const payload = this.buildSharePayload();
+    if (!payload || !this.drawSharePoster(payload)) return;
+    this.share.gen++;
+    this.share.blob = null;
+    this.el.shareCanvas.setAttribute('aria-label', this.shareAriaLabel(payload));
+    this.getShareBlob();
+  }
+
   async openShare() {
     const g = this.game;
     if (g.state !== 'gameover' || this.share.open || this.share.opening || !this.lastOver) return;
     this.audio.unlock();
     this.audio.playClick();
     if (this.boardOpen) this.closeBoard(false);
-    const payload = this.buildSharePayload();
-    if (!payload) return;
     const token = ++this.share.token;
     this.share.opening = true;
     await this.ensureShareFonts();
@@ -643,26 +665,22 @@ class UI {
       this.share.opening = false;
       return;
     }
-    const cv = this.el.shareCanvas;
-    const ctx = cv.getContext('2d');
-    if (!ctx) {
+    // 字体等待期间主题或结算数据可能已变化，此处重新汇总
+    const payload = this.buildSharePayload();
+    if (!payload || !this.drawSharePoster(payload)) {
       this.share.opening = false;
       return;
     }
-    cv.width = SHARE_CARD.width;
-    cv.height = SHARE_CARD.height;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, cv.width, cv.height);
-    renderShareCard(ctx, payload, this.el.canvas);
 
     this.share.text = buildShareText(payload);
+    this.share.gen++;
     this.share.blob = null;
     this.share.sharing = false;
     this.share.opening = false;
     this.share.open = true;
     this.share.returnFocus = this.el.shareBtn;
     this.el.shareText.textContent = this.share.text;
-    cv.setAttribute('aria-label', this.shareAriaLabel(payload));
+    this.el.shareCanvas.setAttribute('aria-label', this.shareAriaLabel(payload));
     this.el.shareNativeBtn.hidden = !this.canNativeShare();
     this.el.screenShare.hidden = false;
     this.app.dataset.share = 'open';
@@ -701,6 +719,7 @@ class UI {
     this.share.opening = false;
     this.share.sharing = false;
     this.share.token++;
+    this.share.gen++;
     this.share.blob = null;
     this.el.screenShare.hidden = true;
     delete this.app.dataset.share;
@@ -721,10 +740,11 @@ class UI {
     return 'rift-runner-' + score + '-' + formatShareStamp(date) + '.png';
   }
 
-  /** 把海报画布转成 PNG Blob（同一次弹层内缓存复用；弹层已关闭或重开时不写入旧结果） */
+  /** 把海报画布转成 PNG Blob（同一次绘制内缓存复用；弹层已关闭或海报已重绘时不写入旧结果） */
   getShareBlob() {
     if (this.share.blob) return Promise.resolve(this.share.blob);
     const token = this.share.token;
+    const gen = this.share.gen;
     return new Promise((resolve) => {
       const cv = this.el.shareCanvas;
       if (!cv || typeof cv.toBlob !== 'function') {
@@ -733,8 +753,17 @@ class UI {
       }
       try {
         cv.toBlob((blob) => {
-          if (blob && this.share.token === token) this.share.blob = blob;
-          resolve(blob || null);
+          if (!blob) {
+            resolve(null);
+          } else if (this.share.token !== token) {
+            resolve(blob);
+          } else if (this.share.gen !== gen) {
+            // 画布在 toBlob 期间已按新主题重绘，改取最新版本
+            this.getShareBlob().then(resolve);
+          } else {
+            this.share.blob = blob;
+            resolve(blob);
+          }
         }, 'image/png');
       } catch (e) {
         resolve(null);
@@ -776,8 +805,9 @@ class UI {
         return true;
       }
     } catch (e) { /* 回退到 execCommand */ }
+    let ta = null;
     try {
-      const ta = document.createElement('textarea');
+      ta = document.createElement('textarea');
       ta.value = text;
       ta.setAttribute('readonly', '');
       ta.style.position = 'fixed';
@@ -788,10 +818,12 @@ class UI {
       ta.select();
       try { ta.setSelectionRange(0, text.length); } catch (e) { /* 忽略 */ }
       const ok = typeof document.execCommand === 'function' && document.execCommand('copy');
-      ta.remove();
       return !!ok;
     } catch (e) {
       return false;
+    } finally {
+      // select() / execCommand 抛错时也要移除临时文本框，避免残留并保持焦点
+      if (ta && ta.parentNode) ta.remove();
     }
   }
 
@@ -944,6 +976,7 @@ class UI {
 
   onThemeChange(game) {
     this.setTheme(game.theme);
+    this.refreshSharePoster();
   }
 
   onThreatChange(game) {

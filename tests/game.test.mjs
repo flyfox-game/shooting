@@ -941,6 +941,27 @@ test('逐光 · RIFT RUNNER 端到端验收', async (t) => {
     assert.equal(opened.topInert, true, '弹层打开时顶栏应设为 inert');
     assert.equal(opened.toastInert, false, '提示条不应被设为 inert，保证读屏可以播报');
 
+    // 点击弹层内部不会关闭
+    await b.evaluate('document.getElementById("shareText").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); true');
+    await delay(60);
+    assert.equal(await b.evaluate('window.__RIFT__.ui.share.open'), true, '点击弹层内部不应关闭分享弹层');
+
+    // 弹层打开时按 N 切换昼夜：弹层界面与海报画布同步换色并重新生成 Blob
+    await b.waitFor('!!window.__RIFT__.ui.share.blob', 3000);
+    const dayBar = await b.evaluate(`(() => {
+      window.__shareDayBlob = window.__RIFT__.ui.share.blob;
+      return Array.from(document.getElementById('shareCanvas').getContext('2d').getImageData(540, 1436, 1, 1).data).slice(0, 3);
+    })()`);
+    assert.deepEqual(dayBar, [255, 107, 44], '白昼主题海报底部装饰条应为信号橙');
+    await b.press('KeyN');
+    await b.waitFor(`(() => { const d = document.getElementById('shareCanvas').getContext('2d').getImageData(540, 1436, 1, 1).data; return d[0] === 62 && d[1] === 230 && d[2] === 255; })()`, 3000);
+    await b.waitFor('!!window.__RIFT__.ui.share.blob && window.__RIFT__.ui.share.blob !== window.__shareDayBlob', 3000);
+    assert.equal(await b.evaluate('window.__RIFT__.game.theme'), 'night');
+    assert.equal(await b.evaluate('window.__RIFT__.ui.share.open'), true, '切换昼夜后分享弹层保持打开');
+    await b.press('KeyN');
+    await b.waitFor(`(() => { const d = document.getElementById('shareCanvas').getContext('2d').getImageData(540, 1436, 1, 1).data; return d[0] === 255 && d[1] === 107 && d[2] === 44; })()`, 3000);
+    assert.equal(await b.evaluate('window.__RIFT__.game.theme'), 'day', '再次按 N 应切回白昼');
+
     // 弹层打开时排行榜入口不会在底下叠加
     await b.evaluate('window.__RIFT__.ui.openBoard(); true');
     assert.equal(await b.evaluate('window.__RIFT__.ui.boardOpen'), false, '分享弹层打开时不应打开排行榜');
@@ -998,6 +1019,30 @@ test('逐光 · RIFT RUNNER 端到端验收', async (t) => {
     assert.equal((await b.state()).state, 'playing');
 
     await makeGameOver(280);
+    // 字体等待期间按 Esc 可取消打开，且不影响背景交互
+    await b.evaluate(`(() => { const ui = window.__RIFT__.ui; window.__origEnsureShareFonts = ui.ensureShareFonts; ui.ensureShareFonts = () => new Promise((r) => setTimeout(r, 350)); return true; })()`);
+    await b.click('#shareBtn');
+    await delay(60);
+    assert.equal(await b.evaluate('window.__RIFT__.ui.share.opening'), true, '字体加载等待期间应处于 opening 状态');
+    assert.equal(await b.evaluate('window.__RIFT__.ui.share.open'), false);
+    await b.press('Escape');
+    await delay(450);
+    const canceled = await b.evaluate(`(() => {
+      const ui = window.__RIFT__.ui;
+      ui.ensureShareFonts = window.__origEnsureShareFonts;
+      return {
+        opening: ui.share.opening, open: ui.share.open,
+        hidden: document.getElementById('screenShare').hidden,
+        overInert: document.getElementById('screenOver').inert,
+        state: window.__RIFT__.game.state,
+      };
+    })()`);
+    assert.equal(canceled.opening, false, 'Esc 应取消尚未完成的打开流程');
+    assert.equal(canceled.open, false);
+    assert.equal(canceled.hidden, true);
+    assert.equal(canceled.overInert, false);
+    assert.equal(canceled.state, 'gameover');
+
     await b.click('#shareBtn');
     await b.waitFor('window.__RIFT__.ui.share.open === true', 3000);
     await b.evaluate('window.__RIFT__.game.backToMenu(); true');
@@ -1077,6 +1122,23 @@ test('逐光 · RIFT RUNNER 端到端验收', async (t) => {
     })()`);
     await b.click('#shareCopyBtn');
     await b.waitFor('document.getElementById("toast").textContent.includes("手动")', 2000);
+
+    // 3c) 回退 textarea 的 select() 抛错：不得残留隐藏文本框
+    await b.evaluate(`(() => {
+      window.__stubClipboard(() => Promise.reject(new Error('denied')));
+      window.__origTextareaSelect = HTMLTextAreaElement.prototype.select;
+      HTMLTextAreaElement.prototype.select = function () { throw new Error('select failed'); };
+      document.execCommand = (cmd) => { window.__shareLog.exec.push(cmd); return true; };
+      document.getElementById('toast').textContent = '';
+      return true;
+    })()`);
+    await b.click('#shareCopyBtn');
+    await b.waitFor('document.getElementById("toast").textContent.includes("手动")', 2000);
+    const leaked = await b.evaluate(`(() => {
+      HTMLTextAreaElement.prototype.select = window.__origTextareaSelect;
+      return document.querySelectorAll('textarea').length;
+    })()`);
+    assert.equal(leaked, 0, 'select() 抛错时也不应残留隐藏的 textarea');
 
     // 4) 保存图片：PNG 下载、文件名、真实图像尺寸
     await b.click('#shareSaveBtn');

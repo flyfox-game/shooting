@@ -1,0 +1,844 @@
+# 逐光 · RIFT RUNNER — Architecture Design Document
+
+> Document version: 1.0  
+> Code covered: `index.html` (289 lines), `styles.css` (2,177 lines, build output), `game.js` (5,767 lines, build output), `standalone.html` (single-file build); development sources live in `src/` (8 script modules plus `styles.css`, about 5,900 lines); `tests/game.test.mjs` (609 lines), `tools/build.mjs` (69 lines)  
+> Language: English | [简体中文](./ARCHITECTURE.zh-CN.md)
+
+---
+
+## 1. Overview
+
+### 1.1 Project Goals
+
+Build a **3D rail-shooter runner** in pure HTML, CSS and vanilla JavaScript that runs offline by double-clicking `index.html`, while meeting these experience goals:
+
+- **A real sense of 3D depth**: no 3D engine is used. A custom software pipeline on Canvas 2D handles perspective projection, clipping, lighting, fog, depth sorting and an additive glow pass to present the Lumen Skiff, the Crimson Canyon, rock arches, glowing crystals, walking and flying dinosaurs, obstacles and Star Cores.
+- **A complete playable loop**: main menu and three difficulties → start run → continuous firing, lane steering and throttle → dinosaur waves, Star Cores and obstacle rows spawned dynamically from the current score → obstacle penalties / invulnerability frames / escaped dinosaurs / near misses → death sequence and results when a dinosaur touches the skiff → restart or return to hangar.
+- **Two complete worlds — day and night**: sky, sun / moon, stars, clouds, canyon, road, crystals, particles, HUD and music arrangement switch together, blending smoothly over about 1.1 s and remembering the preference.
+- **Fully procedural audio**: a 112 BPM adaptive synth soundtrack, canyon wind, speed-dependent engine hum and nine real-time synthesized sound effects with independent layers. Once unlocked by the first interaction, background music runs through the menu, gameplay, pause (ducked) and the game-over screen.
+- **Dinosaur theme**: three species — the fast walking Raptor, the heavy walking T-Rex and the weaving, flying Pterosaur. All are assembled procedurally from basic primitives with analytic animation.
+- **Zero dependencies, offline, verifiable**: following the sibling `tank-war` project — classic scripts + IIFE (no ES Modules, which are restricted by `file://` CORS), no third-party libraries, no CDN, no external resource requests; `standalone.html` is a fully inlined single file; `window.__RIFT__` provides a debug interface and a zero-dependency end-to-end test suite drives a real browser.
+
+### 1.2 Key Constraints and Design Trade-offs
+
+| Constraint | Architectural decision |
+| --- | --- |
+| Must run by double-clicking the HTML, no build tool at runtime | Runtime artifacts are static files: `index.html` only references `styles.css` and `game.js` in the same folder; `game.js` is a classic script inside a single IIFE and uses no ES Modules; `standalone.html` inlines all three plus fonts. `tools/build.mjs` only merges sources during development — playing never requires Node.js |
+| Zero third-party dependencies, works offline | No Three.js, game engine, audio files or images. 3D rendering, models, particles, stars, distant ridges, clouds, explosions, music and sound effects are all generated live by native Canvas 2D / Web Audio API code. The only external assets are two open-source typefaces (Smiley Sans subset + Barlow Condensed), embedded as base64 in `styles.css` to avoid `file://` font CORS issues |
+| An existing `tank-war` project as the implementation model | Keep the “native scripts + Canvas + Web Audio + Node built-in tests driving a local browser” approach and file organisation; on top of that add a source concatenation tool, a single-file build and a fuller end-to-end suite |
+| “3D view” rather than 2D fake perspective | A custom lightweight software 3D pipeline: real camera basis vectors, perspective projection, near-plane clipping, back-face culling, world-normal lighting, linear fog, painter's sorting and a depth-sorted additive glow pass. Every entity is described by 3D meshes and transform matrices |
+| Dinosaurs must include walking and flying kinds | The bestiary is fixed to `raptor` (walk), `rex` (walk) and `ptera` (fly). Each species has its own hit radius, speed modifier, spawn weight, root height and animated parts; `MONSTER_INFO.kind` marks `walk` / `fly` |
+| Difficulty must adapt dynamically to the score | Every spawn parameter is a pure function of `(difficulty, score)`: every 120 points raise the threat tier by 1 (up to 9 levels), and wave size, speed, interval, alive cap and obstacle interval all scale continuously. `game.params` is refreshed every frame |
+| Sound must span the whole flow and cues must differ | A single `AudioEngine` owns separate music, SFX and ambience buses; music reads the day/night mood at each bar; pause only ducks music without stopping the scheduler; mute acts on master gain; the three hit cues use completely different synthesis recipes |
+| Animation quality and performance must coexist | About 1,000–2,000 faces per full scene; glows use a quantised-colour cache of 64×64 sprites; render scale caps at 1.5 / 1.25 depending on screen; faces deep in fog, off-screen or sub-pixel are culled; hidden bottom faces of prisms and pyramids are omitted at build time |
+| Testable and reproducible | All logic is exposed through `window.__RIFT__`; tests use Node.js 22+ built-in `node:test`, `fetch` and `WebSocket` to speak the DevTools protocol to a local Edge / Chrome and open the `file://` page directly |
+
+### 1.3 Requirements Traceability Matrix
+
+| Requirement | Main implementation | Automated verification (`tests/game.test.mjs`) |
+| --- | --- | --- |
+| 1. Day / night modes | `src/00-config.js` (`THEMES`), `src/30-models.js` (`buildPalette`), `src/40-world.js` (`drawSky`, theme transition), `src/70-ui.js` (`setTheme`), `src/10-audio.js` (`setMood`) | Group 2: button and `N` key switching, `themeMix` transition, `data-theme`, `audio.mood` |
+| 2. Left / right arrow movement | `src/00-config.js` (`stepPlayerPhysics`), `src/60-game.js` (`updatePlaying`, `_updateCamera`, `_submitEntities`), `src/70-ui.js` (`KEY_ACTIONS`) | Group 4: displacement, bounds ±10.6 |
+| 3. Up / down accelerate / decelerate | `stepPlayerPhysics`, `src/60-game.js` (engine sound, camera FOV), `src/70-ui.js` (speed panel, speed vignette) | Group 4: acceleration / deceleration, max 44, min 17, HUD readout |
+| 4. 3D view of movement and shooting | `src/20-render.js` (`Renderer3D`), `src/30-models.js`, `src/40-world.js`, `src/50-effects.js` | Visual screenshots, no page errors, `renderer.stats` |
+| 5. Three difficulties with increasing pressure | `DIFFICULTIES`, `getSpawnParams`, `src/70-ui.js` (difficulty cards and summary) | Group 3: menu interaction and monotonic parameters |
+| 6. Dinosaur contact ends the run | `src/60-game.js` (`_updateMonsters`, `_triggerGameOver`, `updateDying`), `src/70-ui.js` (`onDying`, `showGameOver`) | Group 9: `dying → gameover`, result copy |
+| 7. Each hit on a monster gives +10 | `src/60-game.js` (`_fire`, `_updateBullets`, `_destroyMonster`), `src/70-ui.js` (`onScoreChange`) | Group 5: +10 hit, off-lane miss, kill counter |
+| 8. Obstacles and −20 penalty | `src/60-game.js` (`_spawnObstacleRow`, `_updateObstacles`), `src/30-models.js` (two obstacle models) | Group 5: −20 collision, invulnerability frames, lane-change dodge |
+| 9. Initial score 100 | `START_SCORE`, `Game.startGame` | Groups 1 and 4 |
+| 10. Random Star Core, +100 | `src/60-game.js` (`_maybeSpawnEnergy`, `_spawnEnergy`, `_collectEnergy`), `src/30-models.js` (`submitEnergy`) | Group 5: +100 core; Group 6: core mixed into waves |
+| 11. Dynamic spawning from score | `getThreat`, `getSpawnParams`, `rollWaveSize`, `_updateSpawning`, `_spawnWave` | Group 3 pure functions; Group 7 actual 4-second spawn comparison |
+| 12. Background sound throughout | `src/10-audio.js` (`startMusic`, `startAmbience`, `setEngine`, `setPaused`, `setPlaying`), `src/70-ui.js` (unlock on first interaction) | Group 4 output level; Group 9 game-over continuity and scheduler progress |
+| 13. Three distinct realistic cue sounds | `playHitMonster`, `playHitEnergy`, `playHitObstacle` (`src/10-audio.js`) | Group 5: independent SFX records; debug log `audio.sfxLog` |
+| Added: dinosaurs (walking + flying) | `MONSTER_INFO`, `rollMonsterType`, `buildRaptorModel`, `buildPteraModel`, `buildRexModel` | Group 6: bestiary, `kind`, spawn pool |
+| Added: `tank-war` style direct-open, zero dependencies | Classic-script artifacts, embedded fonts, `tools/build.mjs`, `standalone.html` | Group 1: no external resources; Group 10: single-file build runs independently |
+
+---
+
+## 2. Overall Architecture
+
+### 2.1 Layered View
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                        Browser runtime (file://)                              │
+│                                                                              │
+│  index.html (semantic skeleton: Canvas / HUD / reticle / float text / menu /  │
+│              pause / results / touch controls)                                │
+│      │ DOM events (click / pointerdown / keydown / visibilitychange)          │
+│      ▼                                                                       │
+│  styles.css (design tokens + day/night theme variables + layout + motion +    │
+│              responsive rules, embedding 5 fonts)                             │
+│      ▲ class / style / textContent                                           │
+│      │                                                                       │
+│  src/70-ui.js — UI controller                                                │
+│      │ state actions                    ▲ callbacks (onScoreChange /          │
+│      ▼                                  │  showGameOver / onPause …)         │
+│  src/60-game.js — Game (state machine / physics / spawning / collisions /     │
+│                   scoring / camera / render submission)                       │
+│      │            │               │                  │                        │
+│      ▼            ▼               ▼                  ▼                        │
+│  src/40-world.js  src/50-effects.js  src/30-models.js  src/20-render.js       │
+│  World (sky /     Effects (particle  Models (palette /  Renderer3D (transforms│
+│  canyon / road)   / rings / debris)  meshes / submit)   / clipping / light /  │
+│      │                                                   sorting / flush)     │
+│      └────────────────── submit into the same frame ──────┘                   │
+│                                                                              │
+│  src/10-audio.js — AudioEngine (independent of rendering: Web Audio music,     │
+│                    ambience, engine, SFX)                                     │
+│  src/00-config.js — pure data and functions (constants / difficulty / threat  │
+│                     formulas / physics / themes)                              │
+│  src/80-main.js — bootstrap, resize, requestAnimationFrame loop, window.__RIFT__│
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 2.2 Per-Frame Runtime Sequence
+
+```
+requestAnimationFrame(now)
+  │  dt = clamp((now - last)/1000, 0, 0.1); Game clamps further to 0.05 internally
+  ▼
+Game.frame(dt)
+  ├─ state === 'playing' → time += dt → updatePlaying(dt)
+  │    merge inputs → stepPlayerPhysics → smooth throttle state → firing / muzzle timers
+  │    → shake decay → player exhaust particles → _updateSpawning → _updateMonsters
+  │      (may trigger death) → _updateEnergies → _updateObstacles (may deduct score)
+  │    → _updateBullets (hit resolution) → bullet/core particles → Effects.update
+  │    → _refreshThreat
+  ├─ state === 'menu'    → time += dt → updateMenu(dt) (showcase skiff cruise, slow scroll)
+  ├─ state === 'dying'   → time += dt → updateDying(dt) (slow drift; after 1.1 s → gameover)
+  ├─ state === 'paused' / 'gameover' → game time frozen
+  └─ World.update(worldDt, dt, time, worldSpeed)
+       ├─ theme mix interpolates toward target (real dt, also while paused) → rebuild palette
+       ├─ tiles / canyon chunks scroll by world speed and recycle
+       └─ dust and speed lines advance
+  ▼
+Game.render(dt)
+  ├─ _updateCamera(dt) (kept unchanged while paused)
+  ├─ Renderer3D.beginFrame(palette)
+  ├─ World.drawSky → drawGround → drawRoad (direct-draw layers)
+  ├─ World.submitScenery (canyon chunk meshes + crystal glows)
+  ├─ _submitEntities (obstacles, dinosaurs, Star Core, player, exhaust, muzzles, bullets)
+  ├─ Effects.submit (3D debris into the solid pass; particles and rings into the glow pass)
+  ├─ Renderer3D.flushDecals (shadow decals)
+  ├─ World.submitGlows (edge glow extension lines, dust, speed lines)
+  ├─ Renderer3D.flush (depth-sorted solids → depth-sorted additive glow pass)
+  └─ UI.updateFrame (reticle projection / lock, obstacle alert, speed, Dynamic Threat, counters)
+```
+
+> At the end of `Game.frame`, `AudioEngine.setEngine(level, active)` is also called so the engine sound tracks speed and state continuously.
+
+### 2.3 Module Responsibilities and Dependencies
+
+| Order | Source file | Lines | Exposed within the shared IIFE scope | Responsibility and dependencies |
+| --- | --- | --- | --- | --- |
+| 00 | `src/00-config.js` | 394 | constants, `DIFFICULTIES`, `MONSTER_INFO`, `THEMES`, pure functions | No dependencies. Single source of truth for values and formulas; also provides `hexToRgb` / `mixRgb` / `rgbStr` / `rgbaStr` / `smoothstep` / `mulberry32` / `shuffle` and other helpers |
+| 10 | `src/10-audio.js` | 963 | `AudioEngine` | Depends only on browser Web Audio API. Music scheduling, ambience, engine, SFX synthesis and bus state |
+| 20 | `src/20-render.js` | 858 | matrix helpers, `MeshBuilder`, 7 primitive builders, `Renderer3D` | Unaware of game rules; takes meshes, transforms, palettes and glow primitives and outputs batched Canvas draw calls |
+| 30 | `src/30-models.js` | 678 | `buildPalette`, model cache `getModels()`, dinosaur/obstacle/energy submit helpers | Depends on config and renderer interfaces. Entity palettes, player, three dinosaurs, Star Core, two obstacles and debris meshes |
+| 40 | `src/40-world.js` | 710 | `buildSceneryChunk`, `World` | Depends on config, models (palette) and renderer. Sky, far ridges, ground, road, canyon chunks, dust, speed lines and edge glows |
+| 50 | `src/50-effects.js` | 341 | `Effects` | Depends on models (debris cache) and renderer glow API. Pooled particles, shockwave rings, 3D debris and preset combos |
+| 60 | `src/60-game.js` | 886 | `Game`, `loadBests` / `savePrefs` etc. | Depends on all of the above plus audio. State machine, input sampling, spawning, collisions, scoring, camera and render submission |
+| 70 | `src/70-ui.js` | 753 | `UI`, `KEY_ACTIONS` | Depends on DOM and Game/Audio callbacks. Keyboard / mouse / touch input, HUD synchronisation, menus and overlays |
+| 80 | `src/80-main.js` | 157 | bootstrap IIFE, `window.__RIFT__` | Wires objects, main loop, resize handling, reduced-motion preference and debug interface |
+
+### 2.4 Source Concatenation and Deliverables
+
+```
+src/00-config.js ─┐
+src/10-audio.js  ─┤
+src/20-render.js ─┤
+src/30-models.js ─┤   tools/build.mjs (Node built-ins only)
+src/40-world.js  ─┼──────────────────────────────────────► game.js (202.7 KB, classic script + IIFE)
+src/50-effects.js─┤                                           ▲
+src/60-game.js   ─┤                                           │ inline
+src/70-ui.js     ─┤   src/styles.css + assets/fonts/*.woff2 ─► styles.css (303.9 KB, fonts as base64)
+src/80-main.js   ─┘                                           │
+index.html ──────────────────────────────────────────────────┴─► standalone.html (522.7 KB, fully inlined)
+```
+
+- The build script lists scripts in `src/` matching `/^\d+-.*\.js$/` in sorted order, trims each, joins them with separator comments, and wraps everything in `(function () { 'use strict'; … })();` with a banner at the top.
+- Five font placeholders in `src/styles.css` (`__FONT_SMILEY__`, `__FONT_BARLOW_500__` … `__FONT_BARLOW_800__`) are replaced by the `data:font/woff2;base64,…` form of the matching `.woff2` files to produce `styles.css`.
+- `standalone.html` copies `index.html`, replaces `<link rel="stylesheet" href="styles.css">` with an inline `<style>` block and `<script src="game.js"></script>` with an inline `<script>`, and appends “（单文件离线版）” to the title.
+- Because all scripts end up inside one function scope, modules collaborate through top-level declarations directly — no module loader, no bundler runtime, no `import/export`.
+
+### 2.5 Coordinates, Units and Time
+
+- **World coordinates**: `+X` right, `+Y` up, `+Z` forward (away from camera). The camera sits near `z ≈ -12.8` looking toward `+Z`; the player stays at `z = 0` and the world scrolls by moving tiles, chunks and entities toward `-Z`.
+- **Length units**: road half-width 12.9 (curb outer edge 13.8), three lane centres `x = -7.4 / 0 / +7.4`, player lateral range ±10.6, dinosaurs spawn at `z = 128` and recycle past `z = -16`.
+- **Speed**: world speed in units/s; the HUD multiplies by 7.2 for km/h (17–44 → 122–317). Dinosaur speeds are extra closing speeds added on top of world speed.
+- **Time**: `Game.time` is game time (frozen while paused or on the game-over screen, still advancing during `dying`, used for animation phases); `realTime` always accumulates. `World.update` uses the real frame delta for theme transitions, so day/night switching also works while paused.
+- **Frame delta**: `80-main.js` clamps raw `dt` to 0.1 s; `Game.frame` clamps it further to 0.05 s to prevent large-step tunnelling after a stall. In `dying`, the world advances at only `0.22 × dt`.
+
+---
+
+## 3. Configuration and Numeric System (`src/00-config.js`)
+
+### 3.1 Core Constants
+
+| Group | Constant | Value | Meaning |
+| --- | --- | --- | --- |
+| Scoring | `START_SCORE` / `SCORE_MONSTER` / `SCORE_ENERGY` / `PENALTY_OBSTACLE` | 100 / 10 / 100 / 20 | Initial score, dinosaur destroyed, Star Core, obstacle hit |
+| Threat | `THREAT_STEP` / `MAX_TIER` | 120 / 8 | +1 threat tier every 120 points; tier 0..8 maps to HUD T1..T9 |
+| Road | `ROAD_HALF` / `ROAD_EDGE` / `LANES` | 12.9 / 13.8 / `[-7.4, 0, 7.4]` | Surface half-width, curb outer edge, three lane centres |
+| Lateral | `PLAYER_MIN_X` / `PLAYER_MAX_X` / `LATERAL_SPEED` / `LATERAL_RESPONSE` | -10.6 / 10.6 / 14 / 11 | Position bounds, max lateral speed (units/s), exponential response factor |
+| Speed | `BASE_SPEED` / `MIN_SPEED` / `MAX_SPEED` / `SPEED_ACCEL` / `SPEED_DECEL` / `KMH_PER_UNIT` | 28 / 17 / 44 / 15 / 19 / 7.2 | Default cruise, floor, cap, acceleration, deceleration, display conversion |
+| Entities | `SPAWN_Z` / `DESPAWN_Z` / `BULLET_SPEED` / `FIRE_COOLDOWN` | 128 / -16 / 150 / 0.15 | Spawn plane, despawn plane, bullet forward speed, fire cooldown (s) |
+| Collision | `PLAYER_HALF_WIDTH` / `MONSTER_HIT_DX` / `OBSTACLE_HALF_WIDTH` / `INVULN_TIME` | 0.62 / 1.45 / 2.0 / 1.1 | Player half-width, base dinosaur touch dx, obstacle half-width, post-hit invulnerability |
+| World | `TILE_LEN` / `TILE_COUNT` / `CHUNK_LEN` / `CHUNK_COUNT` / `WORLD_SPAN` | 16 / 22 / 44 / 8 / 352 | 22×16 = 8×44 = 352; tiles and chunks share one loop span |
+
+### 3.2 Difficulty Configuration
+
+| Field | Easy | Medium | Hard | Meaning |
+| --- | --- | --- | --- | --- |
+| `spawnBase` / `spawnMin` | 2.6 / 1.35 | 1.9 / 0.85 | 1.35 / 0.55 | Base and minimum dinosaur wave interval (s) |
+| `waveBase` | 1 | 2 | 3 | Base dinosaurs per wave |
+| `maxAliveBase` / `maxAliveStep` | 4 / 1 | 6 / 1 | 8 / 1 | On-screen cap base and increment per threat tier |
+| `monsterSpeed` / `speedStep` | 6.2 / 0.08 | 9.6 / 0.09 | 13.2 / 0.10 | Dinosaur base speed and multiplier increment per tier |
+| `obstacleBase` / `obstacleMin` | 3.8 / 2.05 | 2.9 / 1.45 | 2.2 / 1.05 | Base and minimum obstacle row interval |
+| `obstacleMaxActive` | 2 | 3 | 4 | On-screen obstacle row cap |
+| `doubleObstacleTier` | 6 | 4 | 2 | From this tier, double-obstacle rows are allowed (58% chance) |
+| `energyChance` / `energyCooldown` | 0.5 / 3.8 | 0.46 / 3.8 | 0.4 / 3.8 | Star Core chance per eligible wave and cooldown |
+| `bars` | 1 / 1 / 1 | 2 / 2 / 2 | 3 / 3 / 3 | Display-only pip values for menu cards (Dinosaur / Speed / Obstacle) |
+
+### 3.3 Dynamic Threat Pure Functions
+
+```js
+getThreat(score)
+  above    = max(0, score - 100)
+  tier     = min(8, floor(above / 120))            // 0..8
+  progress = tier >= 8 ? 1 : (above % 120) / 120
+  toNext   = tier >= 8 ? 0 : 120 - (above % 120)
+
+getSpawnParams(difficultyId, score)
+  waveMin          = min(6, waveBase + floor(tier * 0.5))
+  waveMax          = min(6, waveMin + (tier >= 1 ? 1 : 0))
+  interval         = max(spawnMin, spawnBase * (1 - tier * 0.07))
+  speedMul         = 1 + tier * speedStep
+  monsterSpeedMin  = monsterSpeed * 0.86 * speedMul
+  monsterSpeedMax  = monsterSpeed * 1.14 * speedMul
+  maxAlive         = maxAliveBase + tier * maxAliveStep
+  obstacleInterval = max(obstacleMin, obstacleBase * (1 - tier * 0.045))
+  doubleObstacle   = tier >= doubleObstacleTier
+```
+
+Other pure functions: `rollWaveSize(params, aliveCount)` takes the upper bound with 55% probability between `waveMin..waveMax`, limited by remaining on-screen room; `rollMonsterType(tier)` picks a dinosaur by tier weights; `applyScoreDelta(score, delta)` enforces the zero floor; `stepPlayerPhysics(state, input, dt)` handles exponential lateral interpolation, boundary clamping and speed changes, shared by tests and production logic; `speedToKmh` / `speedRatio` normalise values for the HUD and camera.
+
+Spawn parameters per difficulty at T1 and T9:
+
+| Difficulty | First wave (T1) | Speed range T1 → T9 | Wave interval T1 → T9 | On-screen cap T1 → T9 | Obstacle interval T1 → T9 |
+| --- | --- | --- | --- | --- | --- |
+| Easy | 1 | 5.3–7.1 → 8.7–11.6 | 2.60 s → 1.35 s | 4 → 12 | 3.80 s → 2.43 s |
+| Medium | 2 | 8.3–10.9 → 14.2–18.8 | 1.90 s → 0.85 s | 6 → 14 | 2.90 s → 1.86 s |
+| Hard | 3 | 11.4–15.0 → 20.4–27.1 | 1.35 s → 0.59 s | 8 → 16 | 2.20 s → 1.41 s |
+
+### 3.4 Dinosaur Bestiary Configuration `MONSTER_INFO`
+
+| Key | Name | `kind` | Hit radius | Half-depth | Speed modifier | Lateral weave |
+| --- | --- | --- | --- | --- | --- | --- |
+| `raptor` | 迅猛龙 (Raptor) | `walk` | 1.20 | 1.20 | +1.8 | 0 |
+| `ptera` | 翼龙 (Pterosaur) | `fly` | 1.25 | 1.05 | +0.4 | ±0.85-unit sine |
+| `rex` | 霸王龙 (T-Rex) | `walk` | 1.55 | 1.35 | -2.4 | 0 |
+
+Spawn weights: `tier < 1` gives Raptor 62 / Pterosaur 38; `1 ≤ tier < 3` gives 48 / 34 / T-Rex 18; `tier ≥ 3` gives 42 / 33 / 25. Within one wave, three consecutive identical rolls are replaced by a Raptor or Pterosaur.
+
+### 3.5 Day / Night `THEMES` and Palette Construction
+
+`THEMES.day` and `THEMES.night` each define 20 base colours and 20+ scalars (fog near/far, cloud amount, star and moon opacity, particle size/opacity, crystal glow, beacon intensity, etc.). `buildPalette(mix)` in `src/30-models.js` is the only place that interpolates a theme into a render palette:
+
+- linearly interpolates per channel across `PALETTE_KEYS` and the entity colour table (`ENTITY_COLORS`: player, dinosaurs, Star Core, obstacles, bullets, etc.);
+- brightens crystals additionally (×1.22 at night);
+- derives visual sun/moon direction `sunDir` and lighting direction `lightDir` (day `[-0.45, 0.74, -0.5]` → night `[0.36, 0.68, -0.62]`, normalised);
+- outputs shading parameters: `lightInt` 0.74→0.54, `lightColor`, `ambSky`, `ambGround`; `fog` and fog near/far come from the theme;
+- outputs `raw` scalars (`starOpacity`, `moonOpacity`, `cloudOpacity`, `particleOpacity`, `postGlowIntensity`, etc.) and a `glow` colour shortcut table.
+
+The palette is rebuilt only while `themeMix` changes (during a transition); otherwise the same object is reused.
+
+---
+
+## 4. Game Loop and State Machine (`src/60-game.js`)
+
+### 4.1 State Machine
+
+```
+                 ┌─────────────────────────────┐
+                 │            menu             │◄──────────── Esc / Back to Hangar
+                 └──────────────┬──────────────┘
+                        Enter / Ignite & Launch
+                                ▼
+         P / Esc / Pause     ┌─────────┐  Resume / P / Enter
+        ┌────────────────────► paused  ├────────────────────┐
+        │                    └────┬────┘                    │
+        │                         │ Back to Hangar            ▼
+        │                         └──────────────────► menu  │
+        ▼                                                   │
+   ┌─────────┐  dinosaur touches  ┌───────┐  1.1 s death  ┌──────────┐
+   │ playing ├──────────────────►│ dying ├──────────────►│ gameover │
+   └────┬────┘                   └───────┘                └────┬─────┘
+        │ Restart / Play Again                                   │ Enter / Play Again
+        └───────────────────────────► playing ◄────────────────┘
+                                        │ Esc / Back to Hangar → menu
+```
+
+| State | Time | World scroll | Entity updates | Camera | Audio | HUD |
+| --- | --- | --- | --- | --- | --- | --- |
+| `menu` | advances | 14–15.5 units/s | showcase skiff exhaust only | showcase cruise rig | music 92%, wind, idle engine, no gameplay cues | menu visible, HUD hidden |
+| `playing` | advances | player's current speed | all updates and collisions | chase view | everything on, engine follows speed | fully visible |
+| `paused` | frozen | 0 | stopped | holds last frame | music ducked to 12%, engine silent | HUD faded to 12%, pause panel |
+| `dying` | advances | `0.22 ×` speed at death | slow drift, no collisions | push-in + tilt + shake | game-over explosion; engine silent; music continues | HUD panels hidden |
+| `gameover` | frozen | 0 | stopped | held | music continues (~90%) | results panel, top actions still usable |
+
+### 4.2 Main Loop and Transition Entry Points
+
+- `Game.frame(rawDt)`: global advance and state dispatch; at the end it computes `worldDt / worldSpeed` per state, calls `World.update` and updates the engine sound. Theme transitions can still proceed while paused (`World.update` receives the real `dt`).
+- `startGame(diff)`: resets score to 100, kills / cores / hits / bullets / entities / effects and per-run stats (`spawnedMonsters`, `waves`, `energySpawned`, `obstaclesSpawned`, `shots`), sets initial timers (`spawnTimer 0.65`, `obstacleTimer 2.1`, `nextEnergyTime 2.6`), clears inputs and pause state, calls `audio.unlock() / setPaused(false) / setPlaying(true) / playStart()`, then notifies `ui.onGameStart`.
+- `setPaused(paused)`: switches only between `playing ↔ paused`; pausing clears all inputs and calls `audio.setPaused(true)`; resuming calls `ui.onPause(false)`, which blurs buttons and re-syncs the HUD.
+- `backToMenu()`: clears entities and effects, restores the showcase skiff, returns music to menu level and stops the engine.
+- `initTheme(theme)` is called by the bootstrap after reading local preferences and sets `themeMix` to 0 or 1 immediately.
+- `toggleTheme(name)`: switches CSS theme and music mood immediately and starts the ~1.1 s (`1 / 1.1` per second) `themeMix` transition; writes preferences.
+- `setDifficultyFromMenu(id)`: only valid in `menu`; writes preferences and refreshes the menu summary.
+
+### 4.3 Input Abstraction
+
+`UI` maintains three input sources merged into `Game`:
+
+| Logical action | Keyboard `KEY_ACTIONS` | Touch `data-touch` | Mouse | Merge |
+| --- | --- | --- | --- | --- |
+| `left` | `ArrowLeft` / `KeyA` | `.tbtn-left` | — | `keys.left \|\| touch.left` |
+| `right` | `ArrowRight` / `KeyD` | `.tbtn-right` | — | same |
+| `up` | `ArrowUp` / `KeyW` | `.tbtn-up` | — | same |
+| `down` | `ArrowDown` / `KeyS` | `.tbtn-down` | — | same |
+| `fire` | `Space` | `.tbtn-fire` | left mouse button held on canvas (`mouseFire`) | logical OR of all three |
+
+Touch buttons use Pointer Events + `setPointerCapture` for press-and-hold; `fire` clears its pressed state 110 ms after release (only if the button has not been pressed again), so a quick tap still guarantees at least one shot. Window `blur` clears inputs; hiding the tab pauses the game automatically.
+
+### 4.4 Spawning System
+
+#### Dinosaur Waves
+
+```
+_updateSpawning(dt):
+  params = getSpawnParams(difficulty, score)        // recomputed from current score every frame
+  spawnTimer -= dt
+  if spawnTimer <= 0:
+    n = rollWaveSize(params, monsters.length)
+    if n > 0: _spawnWave(n, params); spawnTimer = params.interval × rand(0.86, 1.14)
+    else:     _maybeSpawnEnergy(null); spawnTimer = 0.25     // still check cores when cap is full
+
+_spawnWave(n, params):
+  lanes = shuffle([0, 1, 2])
+  for the i-th dinosaur:
+    type  = rollMonsterType(params.tier) (no three identical in a row)
+    lane  = lanes[i % 3]
+    x     = clamp(LANES[lane] + rand(-1.15, 1.15), ±(10.6 - 0.7))
+    z     = SPAWN_Z + i × 4.6 + rand(0, 2.4) + (waves % 2) × 1.4
+    speed = clamp(rand(params.monsterSpeedMin, params.monsterSpeedMax) + type.speedOffset, 3.5, 36)
+    age = 0, scale = 0.02 (easeOutBack pop over 0.28 s), random phase / animOffset
+    spawn portal particles and an expanding ring (effects.spawnPortal)
+  _maybeSpawnEnergy(lanes)
+```
+
+- Dinosaurs in a wave are spaced 4.6 units apart in depth; the first three prefer different lanes with ±1.15 lateral jitter.
+- Each dinosaur carries its own `speed`, so at high scores both count and individual speed increase.
+- `debugFreeze` is only set via the test interface; when set, `_updateSpawning` returns immediately.
+
+#### Star Core (Energy Pack)
+
+- `_maybeSpawnEnergy(lanesHint)` requires `energies.length === 0 && elapsed >= nextEnergyTime`, then rolls `Math.random() < energyChance`; if past the pity deadline (`elapsed >= nextEnergyTime + 7`) a core is guaranteed.
+- Placement: takes a random lane from the current wave's `lanesHint`, `x = clamp(LANES[lane] + rand(-1.15, 1.15), ±(10.6 - 0.8))`, `z = SPAWN_Z + rand(4, 15)` — i.e. among the dinosaur wave.
+- Afterwards `nextEnergyTime = elapsed + 3.8 + rand(0, 1.6)`. Movement speed is `player.speed + 1.6` with a slight lateral weave `±0.45 × sin(1.6t + phase)`; recycles past the despawn plane.
+
+#### Obstacle Rows
+
+```
+obstacleTimer -= dt
+if obstacleTimer <= 0:
+  maxZ = largest z among current obstacles (the newest row)
+  spaced = obstacles.length === 0 || maxZ <= SPAWN_Z - 26     // at least 26 units between rows
+  if spaced && obstacles.length < difficulty.obstacleMaxActive:
+    _spawnObstacleRow(params)
+    obstacleTimer = params.obstacleInterval × rand(0.86, 1.12)
+  else:
+    obstacleTimer = 0.14                                        // retry shortly
+```
+
+- `_spawnObstacleRow`: places one obstacle by default; when `params.doubleObstacle` is true there is a 58% chance to take two lanes from a shuffled three-lane list and place one in each, always leaving at least one lane open.
+- Type is chosen equally between `rock` (rock barricade) and `pylon` (steel pylon); position `x = LANES[lane]`, `z = SPAWN_Z + rand(-1.2, 1.2)`.
+- Obstacles move toward `-Z` at the player's speed (they are fixed to the road).
+
+### 4.5 Entity Updates and Collision Rules
+
+| Entity | Update | Collision / trigger test |
+| --- | --- | --- |
+| Player | `stepPlayerPhysics`: lateral `vx += (dir × 14 - vx) × (1 - e^{-11dt})`, position clamped to ±10.6; `↑` accelerates at 15/s², `↓` decelerates at 19/s², clamped 17–44; `invuln` decrements; `accelSm` smoothed exponentially | After an obstacle hit: `invuln = 1.1`, `speed = max(17, speed - 5)` |
+| Raptor / T-Rex | `z -= (player.speed + m.speed) × dt`; `scale = easeOutBack(min(1, age / 0.28))` | `hd = halfDepth × 0.82`; `m.z - hd ≤ 1.2 && m.z + hd ≥ -0.45` and `|m.x - p.x| < 1.45 + (rex ? 0.28 : 0)` → `_triggerGameOver` |
+| Pterosaur | as above, with `x = clamp(baseX + sin(2.2t + phase) × 0.85, ±10.6)`; `faceYaw` leans slightly with lateral velocity | as above (no extra radius) |
+| Star Core | `z -= (player.speed + 1.6) × dt`; `x = baseX + 0.45 sin(1.6t + phase)` | not collected by contact — must be shot; recycles past `DESPAWN_Z` |
+| Obstacle | `z -= player.speed × dt` | if `invuln ≤ 0` and `o.z - halfDepth ≤ 1.2 && o.z + halfDepth ≥ -0.7` and `|o.x - p.x| < 2.0 + 0.62 - 0.08 = 2.54` → −20 points, 1.1 s invulnerability, −5 speed, remove obstacle, crash FX and SFX; while `invuln > 0` neither collision nor near-miss is evaluated |
+| Obstacle near miss | — | when not hit and `|dx| < halfWidth + 2.4`, mark `missed`; once `o.z + halfDepth < -0.9` and not yet whooshed, play `playNearMiss` |
+| Bullets | `prevZ = b.z; b.z += 150 × dt` (straight along `x` at fire time) | for each dinosaur / Star Core / obstacle, test swept interval overlap and pick the target with the smallest `z` (met first). Dinosaur: `b.z ≥ m.z - (halfDepth × scale + 0.3) && prevZ ≤ m.z + hd && |dx| < radius + 0.18`; Star Core: `±1.15`, `|dx| < 1.35`; obstacle: `±(halfDepth + 0.15)`, `|dx| < halfWidth + 0.12` |
+
+Additional rules:
+
+- Bullets spawn at `(player.x, 1.28, 2.05)`, recycle past `SPAWN_Z + 18`; obstacles block bullets and produce `bulletImpact` sparks without losing health or awarding score.
+- Dinosaurs and obstacles update before bullets: if a dinosaur has already touched the player in the same frame, death starts immediately and remaining bullet/obstacle processing is skipped.
+- Near misses award nothing; they only provide audio feedback and tension.
+- Dinosaur and Star Core hit heights are used only for FX and floating-text placement (Raptor 1.3, T-Rex 1.85, Pterosaur 2.5, Star Core 1.95).
+
+### 4.6 Scoring, Death and Results
+
+- `_destroyMonster(m)`: remove dinosaur, `effects.monsterHit`, `shake = max(shake, 0.24)`, `audio.playHitMonster()`, `kills++`, `score = applyScoreDelta(score, 10)`, notify `ui.onScoreChange(game, applied, 'monster', pos, '+10')`.
+- `_collectEnergy(e)`: remove core, `effects.energyHit`, `shake = max(shake, 0.16)`, `audio.playHitEnergy()`, `cores++`, +100 points, and UI triggers the golden flash.
+- Obstacle collision branch in `_updateObstacles`: `score = applyScoreDelta(score, -20)`; `applied` can be smaller than 20 because of the zero floor, in which case the actual change is displayed, otherwise `-20`. `hits++`, `invuln = 1.1`, `speed -= 5`, `shake = max(shake, 1.0)`, `effects.obstacleHit`, `audio.playHitObstacle()`, UI red flash and floating text.
+- `_triggerGameOver(m)`: records `deathStats` (score, kills, cores, hits, distance, elapsed, difficulty, threat, Chinese `killer` name), plays `playerExplosion + monsterHit`, `shake = 1.5`, `audio.playGameOver()`, `audio.setEngine(0, false)`, notifies `ui.onDying`.
+- `updateDying(dt)`: drifts dinosaurs / obstacles / cores at 0.22× speed, updates effects at 0.55×, pushes the camera in; when `deathTimer ≥ 1.1` enters `gameover`: clears shake, calls `_saveBest` (stores `lastPrevBest`, writes back only if the score beats the old record) → `ui.showGameOver(this, deathStats, newRecord)`.
+- Results panel: title “任务终止”, cause “掠光艇被〈dinosaur name〉拦截……”, six stats, best score, previous best and new-record tag; final score counts up from 0 to the actual score in 850 ms using `requestAnimationFrame` (instant when `reduceMotion` is set).
+
+### 4.7 Camera Model
+
+| State | Position | Look-at | FOV | Roll |
+| --- | --- | --- | --- | --- |
+| `menu` | `x = 1.55 + 0.5 sin(0.17t)`, `y = 8.35 + 0.22 sin(0.23t)`, `z = -15.6` | `(0.15 + 0.35 sin(0.13t), 2.55, 22)` | 57° | `0.01 + 0.014 sin(0.19t)` |
+| `playing` | `x = 0.36 px` (smoothed), `y = 7.35 - 0.42 sr`, `z = -12.8 - 0.45 sr` | `(0.2 px, 2.15, 26)` | `60.5 + 7.2 sr + 0.25 × muzzleKick` | `-0.042 × clamp(vx / 14)` |
+| `dying` / `gameover` | push-in by `k = smoothstep(0, 1.05, deathTimer)`: `y = 7.5 + 0.65k`, `z = -12.8 + 1.6k` | `(0.3 px, 2.3, 26 - 3k)` | `63 + 4.2k` | base roll `+ 0.045k` |
+| `paused` | previous frame's `Renderer3D` camera basis is kept unchanged | — | — | — |
+
+- `sr = speedRatio(player.speed)` normalises 17–44 to 0–1; accelerating slightly raises and pulls back the camera and widens FOV for extra speed feel.
+- Shake decays exponentially via `e^{-3.6dt}`; positional jitter amplitude is `shake² × (0.5, 0.42)` and roll jitter `0.028`; under `prefers-reduced-motion: reduce` the whole amount is multiplied by 0.25.
+- Camera lateral and roll smoothing use the `1 - e^{-7dt}` factor; in `paused`, `_updateCamera` returns early so the last camera basis written to `Renderer3D` stays in place.
+- `Renderer3D.setCamera(x, y, z, tx, ty, tz, fovDeg, roll)` builds `forward` from position and look-at, then `right = normalize(up × forward)` and `up' = forward × right`, and finally rotates the basis around `forward` by `roll`.
+
+### 4.8 Render Submission Order (`_submitEntities`)
+
+1. Obstacles (skipped if `z < cam.z - 6`): mesh, shadow ellipse and beacon glows (pulse driven by `sin(7.5t)`).
+2. Dinosaurs: `submitMonster` submits the body and animated parts, root bob/roll, shadow and eye glows.
+3. Star Core: `submitEnergy` submits the core and 4 satellite meshes and adds 2 radial glows, 2 gyroscope rings, 8 wireframe cage edges and 2 light-beam layers.
+4. Player (skipped when dead):
+   - root transform `makeT(px, 1.22 + 0.06 sin(3.1t), 0, pitch, -0.12 × bank, -0.46 × bank)`; `bank = clamp(vx / 14)`, pitch contains `0.02 sr + 0.05 accelSm + 0.012 sin(2.2t)`;
+   - while `invuln > 0`, the hull blinks at 18 Hz (body mesh skipped on alternate phases);
+   - shadow, dual-engine flames (nozzle + core glow + tapering trail line + tip glow) and dual muzzle flashes (0.075 s lifetime).
+5. Bullets: one glow at the warhead, a glowing trail line, a bright core line and a tip glow per bullet.
+6. `Effects.submit`, followed by `World.submitGlows` and `World.submitScenery` (called from `render()`).
+
+---
+
+## 5. 3D Rendering Pipeline
+
+### 5.1 Transforms and Matrices
+
+- A transform is `T = { m: [9], t: [3] }`: `m` is a row-major 3×3 linear part (rotation + scale), `t` is translation.
+- `makeT(x, y, z, rx, ry, rz, sx, sy, sz)` applies rotations in the order `Ry × Rx × Rz` (roll around Z first, then pitch around X, then yaw around Y); `mulT(parent, child)` composes transforms (`m = mp·mc`, `t = mp·tc + tp`); `makeTranslate` is the pure-translation fast path.
+- Scenery chunks and obstacles use translation only; the player, dinosaur parts, Star Core and debris use full rigid/scale transforms.
+- The camera side does not use a matrix: each vertex relative to the camera is projected onto the `right / up / forward` basis vectors. `project()` and `projectDir()` serve the UI reticle, sky elements and FX placement.
+
+### 5.2 Mesh and Primitive System
+
+**Mesh data structure**:
+
+```js
+mesh = {
+  verts: [x0, y0, z0, x1, y1, z1, ...],           // flat vertex array
+  faces: [{
+    v: [i0, i1, i2, ...],                          // 3+ vertex indices (convex/concave polygon)
+    c: 'paletteKey' | [r, g, b],                   // palette key or static RGB
+    e: 0 | 0.4 | 1,                                // emissive amount (1 = fully emissive, skips lighting)
+    ds: true,                                      // optional double-sided (currently unused by models)
+    st: 'hazard',                                  // optional special hazard-stripe rendering
+    a: 0.8,                                        // optional opacity
+  }]
+}
+```
+
+- `MeshBuilder.add(mesh, T, colorOverride, faceOpts)` transforms child vertices by `T`, merges them into one mesh and remaps face indices; `buildMerged(fn)` builds composite models.
+- `orientFaces(verts, faces, center)` flips winding whenever the face normal points toward the convex body's centre, keeping back-face culling correct.
+- Primitive builders: `primBox` (6 faces, per-face colours), `primFrustum` (n-sided truncated prism; a top radius of 0.0001 yields a cone; no bottom face by default), `primPyramid` (n-sided pyramid; no bottom face by default), `primOcta` (gem-like octahedron), `primIcosa` (icosahedron with three-axis scale and alternating `altColor`), `prismXZ` (XZ polygon extruded along Y, used for the hull and wing membranes).
+- Omitting bottom faces by default is a deliberate optimisation: every prism and pyramid is seated in a body or the ground, so its bottom is never visible.
+
+### 5.3 `Renderer3D` Main Flow
+
+1. **Frame initialisation**: `beginFrame(palette)` clears the solid, glow and decal queues and resets counters.
+2. **Direct layers** (`World.drawSky / drawGround / drawRoad` use `ctx` and `projectWorldPoly` directly):
+   - `projectWorldPoly(ptsWorld)` transforms a world polygon to camera space → `_clipCamFlat` runs Sutherland–Hodgman clipping at the near plane `z = 0.5` → perspective division yields a flat screen point array and average depth `z`.
+   - Direct layers bypass sorting for background geometry that always lies beneath entities: sky, ground, road, curbs, beacons, lane markings.
+3. **`submitMesh(mesh, T)` solid submission**:
+   - Vertices are transformed to world space `W[]` and camera space `C[]` using growable `Float64Array` scratch buffers, avoiding per-frame allocations.
+   - Per face:
+     - compute the world normal from the first three vertices and normalise;
+     - back-face culling: skip when `n · (camPos - p0) ≤ 0` (double-sided faces flip the normal);
+     - near-plane clipping → projection → screen bounding-box cull (20 px margin) → sub-pixel area cull (`bw × bh < 1.1`) → depth cull beyond `fogFar`;
+     - **lighting** (non-hazard faces): `hemi = 0.5 + 0.5 ny`, `amb = mix(ambGround, ambSky, hemi)`, `diff = max(0, n · L) × lightInt`, `rgb = base × (amb + diff × lightColor)`; when `e = 1` use `base × 1.08`; when `0 < e < 1` blend toward the emissive base by `e`;
+     - **fog**: `ft = smoothstep(fogNear, fogFar, zAvg)` blended toward `fog`; emissive faces use ×0.88 fog;
+     - build a style string and a `stroke` flag (only near faces with `zAvg < 20` and both bounding-box sides > 4 px are stroked to hide anti-aliasing seams) and push into the `solid` queue.
+   - Hazard faces (`st === 'hazard'`) skip lighting and are drawn during the flush with a screen-space clip and diagonal stripes across the screen bounding box, alpha attenuated by fog.
+4. **Glow and line queues**:
+   - `addGlow(worldPos, radius, color, alpha)`: transforms to camera space, computes screen radius `radius × f / zc` (world radius → pixels), culls outside the viewport; stored as `k = 0`.
+   - `addLine3D(a, b, color, widthWorld, alpha)`: clips the segment against the near plane, projects both ends and converts width to pixels using average depth; stored as `k = 1`.
+   - `addPolyline3D(points, color, widthWorld, alpha, close)`: skips the whole polyline if any point is behind the near plane; stored as `k = 2` (used for shockwave rings, gyroscope rings, etc.).
+5. **Decals**: `queueShadow(x, z, rx, rz, alpha, y)` queues a shadow; `flushDecals()` runs before the solid pass, projecting a 10-gon ground ellipse and filling it with low-alpha dark colour faded by fog.
+6. **`flush()` batched drawing**:
+   - `solid` is sorted by `z` descending. Each face sets `fillStyle = fill`, optional `globalAlpha`, then `beginPath / moveTo / lineTo / closePath / fill`; faces with `stroke` get an extra 0.8 px stroke in the same colour. Hazard faces run `clip` + the stripe loop.
+   - `glows` are sorted by `z` descending, under `globalCompositeOperation = 'lighter'`:
+     - `k = 0`: fetch the 64×64 radial-gradient sprite from `_getGlowSprite(color)` (colours quantised to 16 levels and cached; cache cleared beyond 220 entries), set `globalAlpha = alpha`, then `drawImage`; radius capped at 760 px;
+     - `k = 1 / 2`: stroke with `rgba(color, alpha)` using round caps and joins.
+   - Restore compositing mode and opacity.
+7. **Debug counters**: `stats.faces` counts faces entering the queue after clipping and culling; `stats.drawn` counts filled faces.
+
+### 5.4 Direct Layer Details
+
+**Sky (`World.drawSky`)**:
+
+- Projects the point 4000 units ahead along the camera's horizontal forward direction to obtain the current horizon screen height `horizonY` (affected by pitch, clamped to 10%–72% of screen height).
+- Draws the sky vertical gradient (zenith → mid blend → horizon → glow), the below-horizon base, a horizon light band (`bandColor`, `bandStrength`), then stars (190, with 12% bright stars carrying cross flares and three colour temperatures, each with its own twinkle phase).
+- Sun and moon share one sky track `pal.sunDir`: daytime draws a radial halo + warm disc; night-time draws a blue-violet halo + two tilted elliptical rings + a moon face with 5 craters. `moonOpacity` is both the moon's opacity and the sun's `1 - moonOpacity`, so the two bodies swap continuously at the same position.
+- Five cloud groups (5 sky directions × 5 radial-gradient puffs each) interpolate colour and opacity with the theme and drift slowly sideways.
+- Distant mesa silhouettes use two precomputed ridge sets (`ridgeFar` 9 bumps, `ridgeNear` 10 bumps, span 1500, flat-top profiles built from up-slope/plateau/down-slope `smoothstep`s) with parallax from camera yaw and lateral position, finished with a horizon haze band.
+
+**Ground (`drawGround`)**: each of the 8 chunks is split into two 22-unit ground polygons (left and right, `y = -0.42`) plus two dune highlight quads per side; fogged colour is computed with `smoothstep`.
+
+**Road (`drawRoad`)**:
+
+- The 22 tiles are processed in descending `z`; each spans `±12.9` across and 16 deep, split into two 8-unit sub-quads alternating tiny brightness steps (`1.0 / 1.035`).
+- Detail level follows fog: when `fogApprox < 0.82`, six tire-wear strips (semi-transparent), four lane dashes (`x = ±3.7`, 4 long) and two inner edge lines are drawn; beacon posts appear only on alternating tiles and when `fogApprox < 0.72`.
+- Curbs on both sides: inner face + 4 top segments alternating light/dark; the glowing strip is layered on the curb top and inner face (`edgeGlow`, emissive fog factor 0.82).
+- Beacon posts: `_drawBoxDirect` draws base, slender pole and glowing cap, plus a breathing halo (`sin(3.1t + px × 0.7)`); halo colour follows the theme.
+
+### 5.5 World Loop and Recycling
+
+| Object | Initial `z` | Recycle threshold | Step | Notes |
+| --- | --- | --- | --- | --- |
+| Road tiles (`tiles`) | `-24 + i × 16`, `i = 0..21` | `z < -32` | `+352` | Even-indexed tiles carry beacon posts; 22 is even, so parity is preserved after recycling |
+| Canyon chunks (`chunks`) | `-22 + i × 44`, `i = 0..7` | `z < -45` | `+352` | Each chunk's geometry is generated once at startup with `mulberry32(9109 + idx × 7717)` and keeps its `idx` when recycled, giving a 352-unit pattern period |
+| Dust (`dust`, 64 particles) | `x ∈ [-23, 23]`, `y ∈ [0.5, 12.5]`, `z ∈ [-8, 88]` | `z < -9.5` | `+100..106` | Drifts back at 0.22× world speed and falls slowly; drawn with `sin` drift and twinkle |
+| Speed lines (40) | sides `x ∈ ±[5.5, 20.5]` | `z < -9` | `+84..92` | Opacity grows as a 1.5-power curve once `speedRatio > 0.16`, capped at 0.5 |
+
+**Canyon chunk content** (randomised per side):
+
+- 3–4 near boulders: icosahedra scaled 0.9–2.6, alternating `cliffNear` / `cliffMid` faces.
+- 2–3 crystal clusters at `x = ±[15.0, 19.4]`, each 2–3 octahedral shards (height 0.55–1.1 × cluster height), self-emissive (`e = 1`), with one glow anchor per cluster (radius 1.35–2.4 by height).
+- 2–3 mid spires: 5-sided frustums 8–18 high, 55% chance of a smaller side spire.
+- 2 far flat-topped mesas: 6-sided two-tier frustums, `cliffFar`, no bottom faces.
+- 2 dune highlight decorations (consumed by `drawGround`).
+- When `idx % 4 === 2` (chunks 2 and 6) a rock arch spans the canyon: 9 rock boxes arranged along an elliptical semicircle `(rx = 16.9, ry = 13.8)`, each rotated around Z by `θ` to align with the tangent, overlapping adjacent boxes by about 1.7 units to form a low-poly rock arch.
+
+### 5.6 Model Inventory
+
+| Model | Raw face count (after hidden-bottom removal) | Root height / size | Moving parts and animation | Glow points |
+| --- | --- | --- | --- | --- |
+| Player skiff `player` | 201 | hovers at `y ≈ 1.22`; nose `+Z` 2.75, tail -1.75 | whole-body bank / yaw / pitch driven by pose; flames and muzzles are extra additive layers from `_submitEntities` | dual engine flames and muzzle flashes (submitted every frame) |
+| Raptor `raptor` | 198 (114 body + 4 parts) | `rootY = 1.08`; head at `-Z`, tail reaches `+Z` ≈ 2.7 | jaw opening (`sin(9t)`), tail sway (`sin(5.2t)`), alternating strides (`sin(10.5t ± π) × 0.62`); root bob `0.07 sin(10.5t)`, roll `0.045 sin(5.2t)` | two yellow eye glows (radius 0.5) |
+| Pterosaur `ptera` | 127 (73 body + two wings 54) | `rootY = 2.60`; wingspan ≈ 5.8 | wing flap (`sin(5.8t) × 0.42` plus slight yaw), root bob `0.17 sin(3.4t)`, roll `0.06 sin(2.9t)` | two yellow eye glows (radius 0.46) |
+| T-Rex `rex` | 228 (118 body + 4 parts) | `rootY = 1.24`; tail tip `z ≈ +4.1`, head top `y ≈ 3.2` | jaw opening (`sin(3.8t)` 0.16–0.31 rad), tail sway (`sin(3.2t) × 0.22`), heavy steps (`sin(4.8t) × 0.42`); root bob `0.08 sin(4.8t)`, roll `0.05 sin(2.4t)` | two amber eye glows (radius 0.56) |
+| Star Core `energyCore` | 20 (icosahedron) | floats at `y = 1.95 + 0.2 sin(2.6t)` | core spin (Y 2.4 / X 0.9); 4 octahedral satellites orbit at radius 1.4 (`1.8t`) | layered gold + cyan glows, two tilted gyroscope rings (28-segment circles), an 8-edge rotating octahedron wireframe, a two-layer light beam and a top glow |
+| Rock barricade `rock` | 106 | blocks ≈ 4.0 wide, ≈ 4.9 high | static; beacon pulse | 2 warning-light glows + hazard-striped bumper facing the camera (`hazard` face) |
+| Steel pylon `pylon` | 108 | blocks ≈ 4.0 wide, ≈ 3.8 high | static; beacon pulse | 3 warning-light glows + hazard stripes wrapped on post collars and cross beam |
+| Debris `getDebrisMesh` | 8 (octahedron) | cached per colour (one mesh per colour) | parabolic flight, ground bounce, spin and scale driven by `Effects` | — |
+
+> All dinosaurs share one body mesh per species; instances only store lightweight state (position, speed, phase, scale). Each frame `submitMonster` evaluates `part.T(t)` for local part transforms and composes them with `mulT(rootT, localT)`. Initial scale is 0.02; over 0.28 s it pops in with `easeOutBack` and a slight overshoot.
+
+### 5.7 Effects System (`src/50-effects.js`)
+
+| Pool | Capacity | Data structure and behaviour | Render path |
+| --- | --- | --- | --- |
+| Particles `particles` | 560 | ring-buffer overwrite; velocity, gravity (default 6), exponential drag (default 1.5), bounce floor `y = 0.08`, world-follow factor `follow`, size shrink and alpha curve | converted to `addGlow` in `submit`, drawn in the depth-sorted additive pass |
+| Shockwave rings `rings` | 18 | start/end radius, life, delay, colour, width, flat (ground) or camera-facing (built from the camera's `right/up`) | `circlePoints` builds a 28-segment world polyline → `addPolyline3D` |
+| Debris `debrisPool` | 40 | position, velocity, random angular velocity, gravity 22, bounce at `y = 0.24` with decay, scale fade over the last 0.35 s | octahedron mesh looked up by colour and submitted to the solid pass with a full `makeT` |
+
+Preset combos: `monsterHit` (18 + 6 pink/orange/purple/white sparks + shockwave ring + 3 green-toned dinosaur debris chunks), `energyHit` (24 + 12 gold/cyan/white particles + three delayed rings), `obstacleHit` (24 orange/brown sparks + 2 rings + 10 rock chunks + 3 gold chunks), `spawnPortal` (12 rising particles + expanding ring), `playerExplosion` (44 five-colour sparks + 3 rings + 12 hull chunks + 6 orange trim chunks), `bulletImpact` (7 sparks).
+
+Continuous emitters: engine exhaust emits one particle per nozzle every 0.07 s (`follow = 1`, backward speed 8–20); bullet trails emit one particle with 22% probability per bullet per frame; Star Cores emit one gold or cyan sparkle every 0.085 s.
+
+### 5.8 Performance Budget
+
+| Scene | Faces entering the solid pass | Measured on headless Edge (1440×900, software raster) |
+| --- | --- | --- |
+| Main menu (no entities) | scenery only, ≈ 600–700 | ≈ 60 FPS |
+| Regular gameplay (4–8 dinosaurs + obstacles + core) | ≈ 1,000–1,600 | `drawMs ≈ 6–9 ms`, ≈ 50–60 FPS |
+| Synthetic stress test (12 mixed dinosaurs) | ≈ 1,900–2,000 | `drawMs ≈ 10–15 ms`, ≈ 35–50 FPS (headless, no GPU) |
+
+Main optimisations:
+
+- directional glows use cached, colour-quantised sprites (no per-frame `createRadialGradient`);
+- `submitMesh` uses growable `Float64Array` scratch buffers and `Math.sqrt` instead of `Math.hypot`;
+- deep-fog, off-screen and sub-pixel faces are culled; far road tiles drop decorations by `fogApprox`;
+- hidden bottom faces are omitted at build time; dinosaur bodies are merged into one mesh and only 2–4 dynamic part meshes remain;
+- high-DPI render scale caps at 1.5 (1.25 when wider than 1600 px); DOM HUD only writes changed fields (see the `last` cache in 7.3).
+
+---
+
+## 6. Audio System (`src/10-audio.js`)
+
+### 6.1 Audio Graph
+
+```
+                              ┌─ musicBus (0.50) ─┬─────────────────────────────┐
+  synth voices / sends ───────┤                   ├─▶ reverbIn ─ Convolver ─ revOut(0.55)
+                              │                   └─▶ delayIn ─ Delay ─ fb(0.30) ─▶ lowpass(2300) ─ dOut(0.42) ─▶ master
+                              ├─ sfxBus (0.95) ────────────────────────────────┤        └─ dToRev(0.12) ─▶ reverbIn
+                              ├─ ambBus (0.62) ────────────────────────────────┤
+                              └─ engine (dual oscillators + jet noise, 0→~0.115)┘
+                                                                               ▼
+                                  master(0.84, mute = 0) ─▶ DynamicsCompressor ─▶ Analyser(512) ─▶ destination
+```
+
+- Compressor: threshold -14 dB, knee 18 dB, ratio 4.5, attack 4 ms, release 200 ms.
+- Reverb: 2.4 s stereo impulse response (white noise × `(1-t)^2.6` decay), `revOut = 0.55`.
+- Delay: time = 3 sixteenth notes (≈ 0.402 s at 112 BPM), feedback 0.30, low-pass 2300 Hz, output 0.42, with 0.12 sent to reverb.
+- Noise source: a 2 s white-noise buffer; three pre-generated WaveShaper curves (`curveSoft` 22, `curveMid` 40, `curveHard` 70) drive different effects.
+- An `AnalyserNode` sits after the compressor; `getLevel()` computes RMS over 512 time-domain samples for health checks and tests.
+
+### 6.2 Unlock and State Control
+
+- `unlock()` is called from any window `pointerdown` / `keydown` or button click handler: the first call creates the `AudioContext` (with `webkitAudioContext` fallback) and `resume()`s it, starts ambience and music; later calls only resume when `suspended`. Initialisation failures are caught and degrade silently (`ready()` returns false).
+- `setPlaying(bool)`: `musicBus` target is 0.12 while paused or 0.50 normally.
+- `setPaused(bool)`: ducks music to 0.12 and immediately lowers engine and jet noise while paused; on resume restores the level for the current `playing` state.
+- `setMuted(bool)`: master gain ramps to 0 or 0.84 without stopping any voices.
+- `setMood('day' | 'night')`: only stores the target mood; the scheduler latches it as `barMood` at step 0 of each bar, so the arrangement switches on the next bar boundary.
+- `_logSfx(name)` records the last 64 sound-effect names into `sfxLog`, letting tests confirm that dinosaur hits, Star Cores and obstacles take different synthesis paths.
+
+### 6.3 Adaptive Soundtrack Scheduling
+
+| Item | Day `day` | Night `night` |
+| --- | --- | --- |
+| 4-bar chord progression | Dm (`D2` root) – B♭ – F – C | Dm – B♭ – Gm – A |
+| Chord notes per bar (MIDI) | `[62,65,69,74]`, `[58,62,65,70]`, `[57,60,65,69]`, `[60,64,67,72]` | `[62,65,69,74]`, `[58,62,65,70]`, `[55,58,62,67]`, `[57,61,64,69]` |
+| Bass pattern (16-step offsets) | `0 · 0 12 · 0 7 12 · 0 0 12 0 7 12 7` (syncopated, octave jumps) | `0 · · 0 · 0 12 · 0 · 7 · 0 12 · 7` (sparser) |
+| Arp pattern | continuous 16ths, some notes +12 | 8ths with rests, `[3,1]` and `[2,1]` octave accents |
+| Pad / arp low-pass | 1250 Hz / 2500 Hz | 640 Hz / 1750 Hz |
+| Lead | 4 shorter triangle notes per bar | 2 long notes per bar |
+| Drum differences | kick adds step 14 on the 2nd and 4th bars and step 10 on the 3rd bar; 16th hats + open hat on step 14; quiet ghost snare at the end of the 2nd and 4th bars | kick adds step 14 on the 4th bar; open hats only on steps 2/6/10/14; no 16th closed hats |
+
+- Tempo 112 BPM, `stepDur = 60 / 112 / 4 ≈ 0.1339 s`, a 64-step (4-bar) loop.
+- The scheduler (`setInterval(25ms)`) calls `tick()`: while `nextStepTime < currentTime + 0.16` it schedules more steps (at most 8 per tick). After a suspended tab resumes, if `nextStepTime` is more than 0.5 s behind, it resets to current time + 0.1 to avoid a burst.
+- Voices: `_musicKick` (sine 155→46→38 Hz + high-pass click noise), `_musicSnare` (band-passed noise + triangle body, light reverb send), `_musicHat` (high-pass noise, open hat 0.2 s), `_musicBass` (saw + sub-octave square through a resonant low-pass envelope), `_musicPad` (3–4 notes per chord × detuned oscillator pairs through a low-pass, with per-beat sidechain-style dips), `_musicPluck` (triangle + slightly detuned saw through a low-pass envelope, sends 0.26/0.16 to delay/reverb), `_musicLead` (triangle + octave sine, sends to delay and reverb).
+
+### 6.4 Ambience and Engine
+
+- **Wind**: 2 s looping noise → band-pass 430 Hz (Q 0.65) → gain 0.055; an 0.11 Hz LFO modulates centre frequency by ±150 Hz and an 0.17 Hz LFO modulates gain by ±0.018.
+- **Dust rumble**: the same noise source at 0.5× rate → low-pass 160 Hz → gain 0.06.
+- **Engine**: saw 58 Hz (×0.5) + square 87 Hz (+9 cents, ×0.2) → low-pass (Q 2.2) → engine bus, plus band-passed jet noise. `setEngine(level, active)` updates smoothly every frame with `setTargetAtTime`: frequency `52 + 66 × level`, filter `280 + 560 × level`, gain `0.045 + 0.07 × level` (0.0001 when inactive or paused), jet filter `760 + 1000 × level`, jet gain `0.012 + 0.035 × level`. `level` is `speedRatio` during gameplay and 0.25 in the menu.
+
+### 6.5 Sound-Effect Recipes
+
+| Method | `sfxLog` name | Synthesis steps (all times relative to `AudioContext.currentTime`) |
+| --- | --- | --- |
+| `playClick` | `click` | sine 920→640 Hz, 55 ms, gain 0.055 |
+| `playSelect` | `select` | triangle 520→700 Hz, 80 ms, gain 0.06 |
+| `playFire` | `fire` | saw `780→170 Hz × rand(0.93..1.07)` 115 ms 0.15 + square `1450→320 Hz` 70 ms 0.055 through band-pass 1350 Hz (Q 0.6); high-pass noise transient 45 ms |
+| `playHitMonster` | `hitMonster` | ① sine 175→44 Hz 0.24 s 0.62; ② band-pass noise 2700→320 Hz (Q 1.15) soft distortion 0.27 s 0.50; ③ low-pass noise 1100→150 Hz 0.20 s 0.40; ④ high-pass noise 3200→5600 Hz 0.09 s 0.17; ⑤ saw 980→190 Hz 0.20 s with LFO 42→18 Hz modulating ±70→18 Hz, band-pass 1500→520 Hz, reverb send 0.10 |
+| `playHitEnergy` | `hitEnergy` | six notes `[1046.5, 1318.5, 1568, 2093, 2637, 3136] Hz`, 42 ms apart; per note: fundamental sine (0.55 s+, gain decaying from 0.2), octave triangle 0.22 s, fifth sine 0.4 s; low sine 130.8→261.6 Hz 0.42 s + triangle 392→523.25 Hz 0.6 s; rising band-pass noise 1500→7800 Hz 0.55 s and high-pass 6000→9000 Hz 0.3 s; bell bus sends 0.24 to delay and 0.30 to reverb |
+| `playHitObstacle` | `hitObstacle` | ① sine 112→30 Hz 0.55 s 0.85 + triangle 74→38 Hz 0.36 s 0.34; ② hard-distorted low-pass noise 1700→110 Hz 0.52 s 0.60; ③ band-pass 950→220 Hz 0.3 s 0.36; ④ low-pass aftershock 260→65 Hz 0.5 s 0.20; ⑤ five inharmonic metal partials `[307, 463, 731, 1129, 1711] Hz` (alternating square/triangle, each ±4% random detune, falling 7%) through 3400 Hz low-pass and reverb 0.16; ⑥ six randomly panned (±0.4) debris ticks, band-pass 900–2600 Hz, decaying as 0.82^i |
+| `playGameOver` | `gameOver` | hard-distorted low-pass noise 2600→65 Hz 1.25 s 0.72 + sine 150→26 Hz 1.15 s 0.90 + band-pass 1700→300 Hz 0.4 s 0.34; bus reverb 0.25: saw 466→52 Hz 1.2 s, triangle 311→40 Hz 1.25 s, sine 196→98 Hz 0.6 s after 1.0 s |
+| `playStart` | `start` | band-pass noise 240→2600 Hz 0.65 s (attack 0.28 s) + sine 73.4→146.8 Hz 0.55 s; bus sends delay 0.22 and reverb 0.25: four triangle notes MIDI `62, 69, 74, 81`, 65 ms apart |
+| `playNearMiss` | `nearMiss` | band-pass noise 480→1900 Hz (Q 1.4, attack 0.09 s) 0.26 s gain 0.10 |
+
+> `_tone(opts)` and `_noise(opts)` are the two low-level builders shared by all sound effects and music voices; they handle attack, exponential decay, frequency sweeps, filtering, distortion, panning and bus routing.
+
+---
+
+## 7. Presentation Layer (`src/70-ui.js`, `index.html`, `src/styles.css`)
+
+### 7.1 DOM Structure
+
+| Region | Elements | Purpose |
+| --- | --- | --- |
+| Canvas and full-screen overlays | `#scene`, `.vignette`, `#speedVignette`, `#damageFlash`, `#goldFlash` | 3D frame, vignette, speed rim glow, red hit flash, gold core flash |
+| Dynamic feedback | `#floatLayer`, `#reticle` + `#reticleLabel`, `#alert`, `#toast` | Floating score texts, reticle and lock label, obstacle warning banner, short toast |
+| Top HUD | `.hud-top` (brand + `#scoreValue` + `#scoreDelta`) | Brand and oversized score at top-left; hidden in menu and game-over |
+| Top-right actions | `.top-actions` (`#themeDay`, `#themeNight`, `#soundBtn`, `#pauseBtn`) | Day/night segmented switch, sound toggle, pause; `z-index: 30` above all overlays so they work in menu / pause / game over; pause only visible in playing and paused |
+| Bottom HUD | `.hud-speed` (`#speedValue`, `#speedFill`, `#speedBar`, `#speedState`), `.hud-threat` (9 segments under `#threatSegs`, `#threatLevel`, `#threatMul`, `#killCount`, `#coreCount`, `#threatNext`), `#hudHints` | Speed and Dynamic Threat panels, key hint bar |
+| Main menu | `#screenMenu` (`.menu`: logo lock-up, lead copy, three `.diff-card` buttons, `#startBtn`, `#menuBest`, `#menuStats`, control strip and rule summary) | Poster-like left column; right side left to the live 3D canyon |
+| Pause | `#screenPause` (`#pauseScore`, `#resumeBtn`, `#restartFromPauseBtn`, `#menuFromPauseBtn`) | `role="dialog" aria-modal="true"`; focuses Resume when opened |
+| Game over | `#screenOver` (`#overCause`, `#finalScore`, `#recordTag`, `#statKills/Cores/Hits/Dist/Time/Diff`, `#overBest`, `#overPrevBest`, `#againBtn`, `#overMenuBtn`) | Results panel; focuses Play Again when opened |
+| Touch | `#touchControls` (four directional `.tbtn` + `.tbtn-fire`) | Shown only while playing and when `(hover: none)` / `(pointer: coarse)` / width ≤ 820 px |
+
+`#app[data-state]` drives HUD, reticle and overlay visibility through CSS attribute selectors; `<html data-theme>` drives the whole CSS variable set. An inline script in `<head>` reads `theme` from `rift-runner-prefs-v1` before styles load to avoid a first-paint theme flash.
+
+### 7.2 Keyboard Dispatch Table
+
+Every keydown first calls `audio.unlock()` on `window`; `Ctrl/Meta/Alt` combinations are ignored. `N` (day/night) and `M` (mute) work in every state.
+
+| State | Keys | Behaviour |
+| --- | --- | --- |
+| `playing` | `Arrow*` / `WASD` / `Space` | Set matching `keys` actions and prevent default scrolling for arrows and Space; holding Space auto-fires |
+| `playing` | `P` / `Escape` | Pause and play a click |
+| `paused` | `P` / `Escape` / `Enter` | Resume (Enter no longer requires focus not to be on a button) |
+| `menu` | `ArrowLeft/Right` or `A/D` | Cycle difficulty and refresh the menu |
+| `menu` | `1` / `2` / `3` | Pick Easy / Medium / Hard directly |
+| `menu` | `Enter` | Start the game (even when focus rests on a difficulty or theme button; `Space` starts only when focus is not on a button) |
+| `gameover` | `Enter` | Restart at the current difficulty |
+| `gameover` | `Escape` | Return to the main menu |
+
+`keyup` always clears the action mapped by `KEY_ACTIONS`. Clicking any button in the menu (difficulty, theme, sound, start) triggers `audio.unlock()`; `Esc` has no binding in the menu.
+
+### 7.3 Per-Frame HUD Sync and Caching
+
+`UI.updateFrame(game, renderer)` performs the core sync only in `playing`, using the `this.last` cache to skip redundant DOM writes:
+
+- **Reticle**: projects the world point `(player.x, 1.28, 20)` and applies `transform: translate3d`. Lock test: dinosaurs with `4 < z < 88` and `|m.x - p.x| < radius + 0.22`; Star Cores with `4 < z < 88` and `|e.x - p.x| < 1.42`; the smaller `z` wins. On category change it toggles `is-lock` / `is-energy`, and the label switches between “瞄准线 / 锁定 · 恐龙 / 锁定 · 星核”.
+- **Obstacle alert**: any obstacle with `2 < z < 64` and `|o.x - p.x| < halfWidth + 1.35` lights “障碍逼近 · 左右闪避”; otherwise it turns off. DOM text is written only when it changes.
+- **Speed panel**: `kmh = round(speed × 7.2)` updates on change; bar width uses `speedRatio × 100` with one decimal; state text thresholds `sr ≥ 0.78 → 极速`, `≥ 0.48 → 加速`, `≤ 0.14 → 缓行`, otherwise `巡航`; speed vignette `opacity = clamp((sr - 0.5) / 0.5, 0, 1) × 0.72`, written only when it changes by ≥ 0.01.
+- **Dynamic Threat**: calls `getSpawnParams(difficulty, score)` every frame; only when tier changes or progress percentage changes by ≥ 2 does it redraw the 9 segments (`i < tier` full, `i === tier` current via CSS variable `--p`, all full at tier 8) and update `T#`, the strength multiplier `×speedMul` and “再得 N 分进入 T#”.
+- **Score feedback** (event-driven, outside the per-frame loop): `onScoreChange` updates the score, adds an `is-pop` or `is-down` animation, shows a delta badge and a `float-text`; `floatText` uses `renderer.project` to map the 3D position to the screen, clamps it inside the viewport, keeps at most 22 nodes and removes them on `animationend`.
+- **Full-screen flashes**: `flashDamage` / `flashGold` restart the CSS animation by removing the class, forcing reflow and re-adding it, with 700 / 760 ms cleanup timers.
+
+### 7.4 Themes, Fonts and Responsive Rules
+
+**CSS variables and themes**:
+
+- Default and `html[data-theme="day"]` define day tokens: `--accent #ff6b2c`, `--paper #fff3e0`, `--panel rgba(25,15,10,.62)`, `--scrim-*`, `--card-active-bg`, `--sun-top`, `--speed-from/to` and roughly 40 tokens in total.
+- `html[data-theme="night"]` overrides them with ion cyan `#3ee6ff`, cold white `#ecf7ff`, deep-indigo panels and glow colours, and switches the logo sun gradient, selected difficulty card background, speed bar gradient and button text colours.
+- Fonts: `@font-face` declares `Smiley Sans` (400) and `Barlow Condensed` (500/600/700/800); body fallback stack is `PingFang SC / HarmonyOS Sans SC / Microsoft YaHei / Noto Sans SC / Hiragino Sans GB`.
+
+**Responsive breakpoints**:
+
+| Breakpoint | Main adjustments |
+| --- | --- |
+| `max-width: 1240px` | Hide the bottom-center hint bar `#hudHints` so it cannot overlap the side panels |
+| `max-width: 1060px` | Menu widens to 66vw; hide `.menu-note` |
+| `max-height: 760px` and width > 900px | Compact desktop menu: tighter logo spacing, hide card pips and rule summary, reduced HUD panel padding |
+| `max-width: 900px` | Mobile layout: single-column full-width menu with compact two-row difficulty cards; top action buttons keep icons only; HUD panels move to `top: 96px` (152px wide) and the alert to `top: 214px`; the results panel fills the screen and scrolls |
+| `(hover: none), (pointer: coarse), (max-width: 820px)` | Show `#touchControls` while `playing`; force-hide on fine-pointer desktop devices |
+| `max-width: 950px`, `max-height: 520px`, landscape | Compact phone landscape: menu becomes a two-column grid (title left / difficulties and start right), single-row difficulty cards, secondary text hidden; in game the HUD panels shrink to top 62px, D-pad and Fire shrink, alert moves to bottom-centre |
+| `max-width: 420px` / `360px` | Shrink logo and HUD panel widths further, hide some secondary stats |
+| `prefers-reduced-motion: reduce` | Global animations and transitions collapse to near-instant, leaving only a brief float-text fade; JS multiplies camera shake by 0.25 |
+
+### 7.5 Accessibility and Interaction Details
+
+- Every icon button has `aria-label` / `title`; day/night buttons use `aria-pressed`, difficulty cards use `role="radio"` + `aria-checked`; `aria-live` is used only for the alert banner, toast and results overlay, so score changes are not announced constantly.
+- Pause and game-over panels use `role="dialog" aria-modal="true"` and focus the primary button on open; `blurActive()` on close prevents focus from lingering on hidden buttons.
+- `button:focus-visible` uses a 2 px theme focus outline; inside `clip-path` containers an inner shadow (`box-shadow: inset 0 0 0 2px var(--focus)`) keeps focus visible.
+- Touch buttons use `touch-action: none`, `user-select: none` and `pointercancel` / `lostpointercapture` release fallbacks; `contextmenu` is prevented.
+- `visibilitychange` pauses automatically when the tab is hidden; `window.blur` clears all held keys and mouse fire.
+
+---
+
+## 8. Data Persistence and Debug Interface
+
+### 8.1 `localStorage`
+
+| Key | Structure | Read / write | Failure handling |
+| --- | --- | --- | --- |
+| `rift-runner-best-v1` | `{ "easy": number, "medium": number, "hard": number }` | `loadBests` / `saveBests` (`src/60-game.js`) | Wrapped in `try/catch`; falls back to an in-memory object |
+| `rift-runner-prefs-v1` | `{ "difficulty": "easy"\|"medium"\|"hard", "theme": "day"\|"night" }` | `loadPrefs` / `savePrefs`; the inline `<head>` script only reads `theme` | Same; non-object parse results become `{}` |
+
+- Scores are saved only when `updateDying` enters `gameover`: `_saveBest(diff, score)` records `lastPrevBest`, writes back when `score > prev` and returns `true` (UI shows “新纪录”).
+- Preferences are written immediately on difficulty change, theme change and game start.
+
+### 8.2 `window.__RIFT__`
+
+| Member | Description |
+| --- | --- |
+| `game` / `renderer` / `world` / `effects` / `audio` / `ui` | Core object instances for console inspection |
+| `models` | Cached model collection returned by `getModels()` (includes face counts) |
+| `logic` | Constants and pure functions: `START_SCORE`, `SCORE_MONSTER`, `SCORE_ENERGY`, `PENALTY_OBSTACLE`, `THREAT_STEP`, `MAX_TIER`, `DIFFICULTIES`, `DIFFICULTY_ORDER`, `THEMES`, `MONSTER_INFO`, `LANES`, `BASE_SPEED`, `MIN_SPEED`, `MAX_SPEED`, `SPAWN_Z`, `getThreat`, `getSpawnParams`, `applyScoreDelta`, `rollWaveSize`, `rollMonsterType`, `stepPlayerPhysics`, `speedToKmh`, `speedRatio`, `clamp`, `lerp`, `smoothstep` |
+| `getState()` | Runtime snapshot: `state`, `score`, `difficulty`, `theme`, `themeMix`, `playerX`, `playerSpeed`, `playerVx`, `invuln`, entity counts, `kills`, `cores`, `hits`, `elapsed`, `distance`, `params`, `threat`, `bests`, `audio` (debug state), `audioLog`, `stats`, `rendererStats`, `dpr`, `overlay` (visibility of the three overlays) |
+| `spawnMonster(type, x, z, speed)` | Spawns a fully grown dinosaur at a position (defaults: `raptor`, player's current `x`, `z = 20`, speed 0.01 for fixed-position tests) |
+| `spawnEnergy(x, z)` | Spawns a fixed-position Star Core (`age = 1, scale = 1`) |
+| `spawnObstacle(lane, z, type)` | Spawns an obstacle at a lane index, depth and type (`rock` / `pylon`) |
+| `setScore(v)` | Sets the score directly and syncs the HUD score text and `ui.last.score` (used to test high-score dynamic threat) |
+| `clearField()` | Removes all dinosaurs, cores, obstacles and bullets |
+| `freezeSpawns(on)` | Sets `game.debugFreeze`, pausing automatic spawning (dinosaurs, cores, obstacles) |
+| `setNoDamage(on)` | Sets `game.debugNoDamage`, disabling dinosaur death and obstacle collisions while keeping spawning and updates (used for spawn comparisons) |
+| `makeInvulnerable(sec)` | Grants the player the given seconds of obstacle invulnerability |
+
+`AudioEngine` separately provides `getDebugState()` (`started`, `state`, `mood`, `barMood`, `step`, `muted`, `paused`, `playing`, `level`) and `getLevel()` (output RMS).
+
+---
+
+## 9. Build, Fonts and Delivery
+
+### 9.1 Build Script `tools/build.mjs`
+
+| Step | Description | Output |
+| --- | --- | --- |
+| 1 | List files in `src/` matching `/^\d+-.*\.js$/`, sort by name → `00-config … 80-main`; add separator comments and trim each file | merged body |
+| 2 | Prepend a 7-line banner and wrap in `(function () { 'use strict'; … })();` | `game.js` (about 203 KB, 5,767 lines) |
+| 3 | Read `src/styles.css` and replace 5 font placeholders with base64 Data URIs of `assets/fonts/*.woff2` | `styles.css` (about 304 KB, 2,177 lines) |
+| 4 | Read `index.html`, inline `<style>` and `<script>`, replace `<title>` with the single-file title | `standalone.html` (about 523 KB, 8,236 lines) |
+
+The script imports only `node:fs`, `node:path` and `node:url` and depends on no npm package. Sizes drift slightly with file headers and the font subset.
+
+### 9.2 Fonts and Subsetting
+
+- `assets/fonts/` holds the full Smiley Sans woff2 (about 1.15 MB, used to generate the subset), the Smiley Sans subset `SmileySans-Subset.woff2` (about 108 KB, covering the 880+ unique characters appearing in `index.html` and `src/` at build time plus Latin letters, digits and common punctuation), Barlow Condensed 500/600/700/800 (about 20–22 KB each), and `LICENSE.txt`.
+- Fonts are embedded into the final `styles.css` via `@font-face` `data:font/woff2;base64,…`; `index.html` makes no direct font requests, so there is no CORS issue under `file://` and `standalone.html` can be distributed on its own.
+- The subset is generated once on a development machine with `subset-font` (HarfBuzz WASM) and committed as a static source; `tools/build.mjs` itself does not depend on that tool. If new Chinese text is added to the UI, regenerate the subset before building.
+
+### 9.3 Zero-Dependency Guarantee
+
+- Runtime files (`index.html`, `styles.css`, `game.js`, `standalone.html`) contain no `http(s)` resource references; the only `http://www.w3.org/2000/svg` in `index.html` is an XML namespace string inside the favicon data URI and triggers no request.
+- The runtime folder contains no `node_modules`, `package.json` or build cache; only `tools/build.mjs` and `tests/game.test.mjs` are executed by Node.js during development and verification.
+
+---
+
+## 10. Test Strategy and Acceptance
+
+### 10.1 Zero-Dependency Test Driver
+
+`tests/game.test.mjs` imports only `node:test`, `node:assert/strict`, `node:child_process`, `node:fs`, `node:os`, `node:path` and `node:url`, and requires Node.js 22+ (global `fetch` and `WebSocket`). Driver flow:
+
+```
+findBrowser(): BROWSER_PATH → Edge (x86 / x64 / Program Files) → Chrome → common cross-platform paths
+spawn(browser, --headless=new --disable-gpu --autoplay-policy=no-user-gesture-required
+              --remote-debugging-port=0 --user-data-dir=<temp dir> about:blank)
+read <userDataDir>/DevToolsActivePort to get the port
+fetch /json/list → take the page target's webSocketDebuggerUrl → new WebSocket(...)
+wrap send(method, params) / evaluate(expression, returnByValue, awaitPromise)
+Page.enable / Runtime.enable / Emulation.setDeviceMetricsOverride(1440×900, dpr 1, desktop)
+listen to Runtime.exceptionThrown and collect every uncaught exception in pageErrors
+```
+
+Helpers: `waitFor(expression, timeout)` polling; `navigate / reload / clearStorageAndReload`; `press` / `hold` using `Input.dispatchKeyEvent` (`rawKeyDown` + `keyUp` with `code / key / windowsVirtualKeyCode / nativeVirtualKeyCode`); `click(selector)` invoking the element's `click()` inside the page; `freeze(on)` wrapping `freezeSpawns` + `clearField`. Every timing-sensitive assertion uses `waitFor` or state polling so headless frame-rate fluctuations cannot cause false negatives.
+
+### 10.2 Test Groups and Coverage
+
+| Group | What it verifies | Main assertions |
+| --- | --- | --- |
+| 1. Offline load and main menu | Initial state, fonts, resource requests, initial score | `state === 'menu'`, `score === 100`, both `document.fonts.check` calls true, no `http(s)` entries in `performance` resources, only `game.js` / `styles.css` referenced, 3 difficulty cards |
+| 2. Day / night modes | Button and `N` switching, scene transition, music mood, UI state | After clicking `#themeNight`: `themeMix > 0.97`, `data-theme=night`, active button and `aria-pressed`, `audio.state === 'running'`, `audio.mood === 'night'`; after `N`: `themeMix < 0.03` |
+| 3. Difficulty settings | Pure-function scaling, menu interaction | First waves 1 < 2 < 3, increasing cap and speed, decreasing intervals; Medium T6 vs T1/T9 wave size, interval, speed and cap; zero floor; `→` / `←` / `←`, number key `2`, clicking the Hard card, `aria-checked`, summary “首波 3 只” |
+| 4. Start and arrow keys | Start flow, audio, movement, bounds, speed | `Enter` → `playing`, score 100, `audio.level > 0.0005`; right > 2.2, left moves back, bounds ±10.6; `↑` speeds up, `↓` slows down, max 44, min 17; HUD km/h equals `17 × 7.2` |
+| 5. Shooting, scoring, SFX | +10, off-lane, +100, −20, invulnerability, lane change, SFX log | Raptor kill → `kills=1`, +10, `sfxLog` contains `fire` and `hitMonster`; other lane no score; core +100 and `hitEnergy`; obstacle −20 and `hitObstacle` isolated from other SFX entries; second obstacle during invulnerability costs nothing; after lane change the obstacle leaves and `hits` stays unchanged |
+| 6. Bestiary and core mixing | Three species config, spawn pool, core spawned with waves | Names and `kind` of `raptor/ptera/rex`; 300 samples contain all three; deterministic `_spawnWave(3)` yields 3 dinosaurs + 1 core, wave contains both `raptor` and `ptera` |
+| 7. Actual dynamic spawning | Low vs high score over the same 4 seconds | On Hard, 4-second spawn count at 100 points `low`, at 1300 points `high ≥ 1.4 × low`; top speed among surviving dinosaurs `high > low + 3`; `high.tier > low.tier` |
+| 8. Pause and mute | Keyboard / button pause, freeze, mute | `P` → `paused`, overlay visible, `audio.paused`, `elapsed` unchanged for 350 ms, button label becomes “继续”; `P` and button resume; `M` and button toggle mute and update `aria-pressed` / “音效 关” |
+| 9. Death, results and persistence | Death sequence, result fields, music continuity, restart, best score, persistence across reload | Spawned Pterosaur touch goes `dying → gameover` with `gameOver` SFX; title “任务终止”, cause contains “翼龙”, final score rolls to 345, new-record tag shown and best 345; game-over screen keeps `audio.state === 'running'`, `level > 0.0005`, `step` changes after 700 ms; `Enter` restarts at 100; a second lower-scoring death shows no new record; Back to Hangar shows 345; after `reload()` difficulty, best score, card best and active state persist |
+| 10. Single-file build | Independence of `standalone.html` | No external stylesheet link or script `src`, inline CSS and JS present, fonts available; `Enter` starts `playing` at 100 with audio running |
+| 11. Exception check | No uncaught exceptions throughout | `pageErrors` is empty |
+
+Most recent run (Windows 10, Node.js v26.15.1, headless Edge): **12 passed, 0 failed, about 52–54 seconds**.
+
+### 10.3 Manual Verification Supplement
+
+Before delivery the following checks were also performed:
+
+- screenshot reviews at desktop 1440×900 / 1280×720 and phone portrait 390×844 / landscape 844×390 (menu, gameplay, pause, game over, standalone) confirming no horizontal overflow, visible touch buttons, and menu / HUD not blocking critical play areas;
+- an auto-play bot on Easy / Medium / Hard for 14–22 s each, confirming Star Core frequency, wave and obstacle density rising with difficulty and score, with no console errors;
+- day / night and menu screenshots saved in `assets/screenshots/` and the root `shooting-game-page.png` for documentation and visual regression reference.
+
+---
+
+## 11. Known Constraints and Future Directions
+
+### 11.1 Current Constraints
+
+- **Chinese-only in-game UI**: all in-game copy is Simplified Chinese; English coverage is limited to documentation (README / ARCHITECTURE). An English UI would require a message dictionary in `src/` and routing `UI` copy through lookups.
+- **Pure software rendering**: the Canvas 2D software 3D pipeline has no GPU depth buffer and relies on painter's sorting and back-face culling; extreme near overlaps (for example a T-Rex tail against its body at some angles) can show mild sorting artifacts. On headless / GPU-less environments a synthetic crowd of 12+ dinosaurs drops to 35–50 FPS.
+- **No audio files or recordings**: all sound effects are synthesised in real time with an arcade / sci-fi synth character; day/night music changes take effect on bar boundaries rather than cross-fading mid-bar.
+- **Fixed gameplay envelope**: three lanes, one weapon, no power-ups, no boss and no leaderboard; invulnerability only protects against obstacles (an intentional rule).
+- **Font subset**: `SmileySans-Subset.woff2` only covers characters currently present in the UI; new Chinese copy added without regenerating the subset falls back to the system font (still readable, but loses the Smiley Sans style).
+- **Browser storage**: some browsers may restrict `localStorage` under `file://`; in that case best scores and preferences only last for the current page session, without affecting gameplay.
+- **Test environment dependency**: the zero-dependency tests need Edge or Chrome locally; otherwise point `BROWSER_PATH` at a compatible browser, or the tests fail with a clear message.
+
+### 11.2 Future Directions
+
+1. **Configurable content**: move difficulty and dinosaur configuration into JSON-like data and add a “custom difficulty” screen, similar to `tank-war`'s manual enemy count.
+2. **Localised UI**: extract DOM copy into a dictionary selected by `navigator.language` or a setting, and regenerate the font subset alongside it.
+3. **Rendering enhancements**: add a screen-space depth sort key for near objects (grouping by object), pre-render static distant layers off-screen, optionally add a WebGL backend, and offer quality presets on low-end devices.
+4. **Audio system upgrades**: master limiting, richer score sections (layering percussion with threat tier), per-bus volume settings and persisted mute state.
+5. **Gameplay expansion**: elite dinosaur variants, kill-streak multiplier, near-miss rewards, level-based challenges and daily deterministic seeds.
+6. **Test expansion**: add screenshot comparison (pixel thresholds) and touch pointer-sequence replay on top of the existing CDP end-to-end suite to cover mobile layout regressions.
+
+---
+
+*End of document.*

@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="day">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="逐光 · RIFT RUNNER — 纯 HTML、CSS、原生 JavaScript 与 Canvas 2D 打造的 3D 视角裂谷射击跑酷游戏。驾驶掠光艇穿越赤漠峡谷，击退行走与飞行的恐龙，支持白昼 / 黑夜切换、三档难度、动态龙群与实时合成音效，无需任何依赖，离线双击即玩。">
+  <meta name="theme-color" content="#1a100b">
+  <title>逐光 · RIFT RUNNER — 裂谷 3D 射击跑酷</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%231a100b'/%3E%3Ccircle cx='32' cy='30' r='19' fill='%23ff6b2c'/%3E%3Cpath d='M12 36h40v4H12zM15 44h34v4H15zM20 52h24v4H20z' fill='%231a100b'/%3E%3Cpath d='M32 8l9 30-9 18-9-18z' fill='%23fff3e0'/%3E%3C/svg%3E">
+  <script>
+    // 样式加载前恢复上次的昼夜模式与难度，避免首屏闪烁
+    try {
+      var __prefs = JSON.parse(localStorage.getItem('rift-runner-prefs-v1') || '{}');
+      if (__prefs.theme === 'night') document.documentElement.setAttribute('data-theme', 'night');
+    } catch (e) { /* 本地存储不可用时忽略 */ }
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app" data-state="menu">
+    <canvas id="scene" role="img" aria-label="逐光 3D 游戏画面：驾驶掠光艇穿越赤漠裂谷，躲避障碍并射击来袭的迅猛龙、翼龙与霸王龙。使用左右方向键变向，上下方向键加减速，空格键射击"></canvas>
+    <div class="vignette" aria-hidden="true"></div>
+    <div class="speed-vignette" id="speedVignette" aria-hidden="true"></div>
+    <div class="damage-flash" id="damageFlash" aria-hidden="true"></div>
+    <div class="gold-flash" id="goldFlash" aria-hidden="true"></div>
+
+    <div id="floatLayer" class="float-layer" aria-hidden="true"></div>
+
+    <!-- 瞄准准星 -->
+    <div id="reticle" class="reticle" aria-hidden="true">
+      <i class="reticle__c tl"></i>
+      <i class="reticle__c tr"></i>
+      <i class="reticle__c bl"></i>
+      <i class="reticle__c br"></i>
+      <i class="reticle__dot"></i>
+      <span class="reticle__label" id="reticleLabel">瞄准线</span>
+    </div>
+
+    <!-- 左上：品牌与得分 -->
+    <header class="hud-top">
+      <div class="hud-brand">
+        <span class="hud-brand__disc" aria-hidden="true"></span>
+        <span class="hud-brand__cn">逐光</span>
+        <span class="hud-brand__en">RIFT RUNNER</span>
+      </div>
+      <div class="score" id="scoreBox">
+        <span class="score__label">得分</span>
+        <strong class="score__value" id="scoreValue">100</strong>
+        <span class="score__delta" id="scoreDelta" aria-hidden="true"></span>
+      </div>
+    </header>
+
+    <!-- 右上：昼夜 / 声音 / 暂停 -->
+    <div class="top-actions">
+      <div class="theme-switch" role="group" aria-label="昼夜模式切换">
+        <button type="button" class="theme-opt is-active" id="themeDay" data-theme-choice="day" aria-pressed="true" title="切换到白昼模式 (N)">
+          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.2 3.2l1.4 1.4M11.4 11.4l1.4 1.4M12.8 3.2l-1.4 1.4M4.6 11.4l-1.4 1.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+          <span>白昼</span>
+        </button>
+        <button type="button" class="theme-opt" id="themeNight" data-theme-choice="night" aria-pressed="false" title="切换到黑夜模式 (N)">
+          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <path fill="currentColor" d="M13.4 10.2A5.7 5.7 0 0 1 5.8 2.6a5.8 5.8 0 1 0 7.6 7.6Z"/>
+          </svg>
+          <span>黑夜</span>
+        </button>
+      </div>
+      <button type="button" class="chip-btn" id="soundBtn" aria-pressed="true" title="开关全部声音 (M)">
+        <svg class="icon-sound-on" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+          <path fill="currentColor" d="M2 5.6h2.3L7.6 3v10L4.3 10.4H2z"/>
+          <path d="M9.8 5.2a3.9 3.9 0 0 1 0 5.6M11.8 3.2a6.8 6.8 0 0 1 0 9.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+        <svg class="icon-sound-off" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+          <path fill="currentColor" d="M2 5.6h2.3L7.6 3v10L4.3 10.4H2z"/>
+          <path d="M10.2 5.8l4 4.4M14.2 5.8l-4 4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+        <span id="soundLabel">音效 开</span>
+      </button>
+      <button type="button" class="chip-btn" id="pauseBtn" title="暂停 / 继续 (P)" aria-label="暂停游戏">
+        <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+          <rect x="3.4" y="2.8" width="3.2" height="10.4" rx="0.8" fill="currentColor"/>
+          <rect x="9.4" y="2.8" width="3.2" height="10.4" rx="0.8" fill="currentColor"/>
+        </svg>
+        <span id="pauseLabel">暂停</span>
+      </button>
+    </div>
+
+    <!-- 顶部中央警示 -->
+    <div id="alert" class="alert" role="status" aria-live="polite"></div>
+
+    <!-- 左下：航速 -->
+    <section class="hud-panel hud-speed" aria-label="航速">
+      <div class="hud-panel__head">
+        <span class="hud-panel__title">航速</span>
+        <span class="hud-panel__sub" id="speedState">巡航</span>
+      </div>
+      <div class="speed-read">
+        <strong id="speedValue">202</strong>
+        <span class="speed-unit">km/h</span>
+      </div>
+      <div class="speed-bar" id="speedBar" role="progressbar" aria-label="航速" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40">
+        <span class="speed-bar__fill" id="speedFill"></span>
+        <i class="speed-bar__tick" style="left: 25%"></i>
+        <i class="speed-bar__tick" style="left: 50%"></i>
+        <i class="speed-bar__tick" style="left: 75%"></i>
+      </div>
+      <div class="hud-panel__foot"><kbd>↑</kbd> 加速 <span class="dot">·</span> <kbd>↓</kbd> 减速</div>
+    </section>
+
+    <!-- 右下：动态威胁 -->
+    <section class="hud-panel hud-threat" aria-label="动态威胁">
+      <div class="hud-panel__head">
+        <span class="hud-panel__title">动态威胁</span>
+        <span class="threat-tag" id="threatLevel">T1</span>
+      </div>
+      <div class="threat-segs" id="threatSegs" aria-hidden="true"></div>
+      <div class="threat-meta">
+        <span>恐龙强度 <b id="threatMul">×1.00</b></span>
+        <span>击落 <b id="killCount">0</b></span>
+        <span>星核 <b id="coreCount">0</b></span>
+      </div>
+      <div class="hud-panel__foot" id="threatNext">再得 120 分进入 T2</div>
+    </section>
+
+    <!-- 底部中央：操作提示 -->
+    <footer class="hud-hints" id="hudHints">
+      <span><kbd>←</kbd><kbd>→</kbd> 左右变向</span>
+      <span><kbd>↑</kbd><kbd>↓</kbd> 加速 / 减速</span>
+      <span><kbd>空格</kbd> 射击</span>
+      <span><kbd>N</kbd> 昼夜</span>
+      <span><kbd>P</kbd> 暂停</span>
+    </footer>
+
+    <!-- 主菜单 -->
+    <section class="screen screen-menu" id="screenMenu" aria-label="主菜单">
+      <div class="menu">
+        <header class="menu-head">
+          <p class="menu-kicker"><span class="menu-kicker__line" aria-hidden="true"></span>裂谷航程 · 第 07 号掠光艇</p>
+          <h1 class="logo">
+            <span class="logo__sun" aria-hidden="true"></span>
+            <span class="logo__cn">逐光</span>
+            <span class="logo__side">
+              <span class="logo__en">RIFT<br>RUNNER</span>
+              <span class="logo__tag">裂谷疾行</span>
+            </span>
+          </h1>
+          <p class="menu-lead">驾驭掠光艇穿过赤漠裂谷。击落盘旋的翼龙，甩开狂奔的恐龙，回收星核，在随分数不断收紧的龙群围猎里活下来。</p>
+        </header>
+
+        <section class="mission" aria-label="任务设置">
+          <div class="mission-head">
+            <h2 class="mission-title">选择航程难度</h2>
+            <span class="mission-hint"><kbd>←</kbd><kbd>→</kbd> 切换</span>
+          </div>
+          <div class="diff-grid" id="diffGrid" role="radiogroup" aria-label="难度">
+            <button type="button" class="diff-card" data-difficulty="easy" role="radio" aria-checked="false">
+              <span class="diff-card__top"><span class="diff-card__name">简单</span><span class="diff-card__latin">EASY</span></span>
+              <span class="diff-card__desc">零星恐龙，慢速逼近。适合第一次驶入裂谷。</span>
+              <span class="diff-card__bars" aria-hidden="true">
+                <span class="diff-stat"><i>恐龙</i><span class="pips"><b class="on"></b><b></b><b></b></span></span>
+                <span class="diff-stat"><i>速度</i><span class="pips"><b class="on"></b><b></b><b></b></span></span>
+                <span class="diff-stat"><i>障碍</i><span class="pips"><b class="on"></b><b></b><b></b></span></span>
+              </span>
+              <span class="diff-card__best">最高纪录 <b data-best="easy">—</b></span>
+            </button>
+            <button type="button" class="diff-card" data-difficulty="medium" role="radio" aria-checked="false">
+              <span class="diff-card__top"><span class="diff-card__name">中等</span><span class="diff-card__latin">MEDIUM</span></span>
+              <span class="diff-card__desc">结伴奔袭，节奏紧凑。推荐给准备好的人。</span>
+              <span class="diff-card__bars" aria-hidden="true">
+                <span class="diff-stat"><i>恐龙</i><span class="pips"><b class="on"></b><b class="on"></b><b></b></span></span>
+                <span class="diff-stat"><i>速度</i><span class="pips"><b class="on"></b><b class="on"></b><b></b></span></span>
+                <span class="diff-stat"><i>障碍</i><span class="pips"><b class="on"></b><b class="on"></b><b></b></span></span>
+              </span>
+              <span class="diff-card__best">最高纪录 <b data-best="medium">—</b></span>
+            </button>
+            <button type="button" class="diff-card" data-difficulty="hard" role="radio" aria-checked="false">
+              <span class="diff-card__top"><span class="diff-card__name">困难</span><span class="diff-card__latin">HARD</span></span>
+              <span class="diff-card__desc">龙群狂潮，极速逼近。每一秒都在试探极限。</span>
+              <span class="diff-card__bars" aria-hidden="true">
+                <span class="diff-stat"><i>恐龙</i><span class="pips"><b class="on"></b><b class="on"></b><b class="on"></b></span></span>
+                <span class="diff-stat"><i>速度</i><span class="pips"><b class="on"></b><b class="on"></b><b class="on"></b></span></span>
+                <span class="diff-stat"><i>障碍</i><span class="pips"><b class="on"></b><b class="on"></b><b class="on"></b></span></span>
+              </span>
+              <span class="diff-card__best">最高纪录 <b data-best="hard">—</b></span>
+            </button>
+          </div>
+          <div class="mission-launch">
+            <button type="button" class="btn btn-primary" id="startBtn">
+              <span class="btn-primary__main">点火出发</span>
+              <span class="btn-primary__key"><kbd>Enter</kbd></span>
+            </button>
+            <div class="mission-best">
+              <span class="mission-best__label">当前难度最高纪录</span>
+              <strong class="mission-best__value" id="menuBest">—</strong>
+              <span class="mission-best__meta" id="menuStats">首波 2 只 · 速度 8–11 · 上限 6</span>
+            </div>
+          </div>
+        </section>
+
+        <footer class="menu-foot">
+          <div class="control-strip" aria-label="操作说明">
+            <span><kbd>←</kbd><kbd>→</kbd>左右变向</span>
+            <span><kbd>↑</kbd><kbd>↓</kbd>加速 / 减速</span>
+            <span><kbd>空格</kbd>射击</span>
+            <span><kbd>N</kbd>昼夜切换</span>
+          </div>
+          <p class="menu-note">击落恐龙 +10 · 回收星核 +100 · 撞上障碍 −20 · 被恐龙碰到即终止航程</p>
+        </footer>
+      </div>
+    </section>
+
+    <!-- 暂停 -->
+    <section class="screen screen-center" id="screenPause" role="dialog" aria-modal="true" aria-label="已暂停" hidden>
+      <div class="dialog">
+        <p class="dialog__kicker">航程挂起</p>
+        <h2 class="dialog__title">已暂停</h2>
+        <p class="dialog__text">引擎怠速中，恐龙也停下了脚步。当前得分 <strong id="pauseScore">100</strong>。</p>
+        <div class="dialog__actions">
+          <button type="button" class="btn btn-primary" id="resumeBtn">
+            <span class="btn-primary__main">继续航程</span>
+            <span class="btn-primary__key"><kbd>P</kbd></span>
+          </button>
+          <button type="button" class="btn btn-ghost" id="restartFromPauseBtn">重新出发</button>
+          <button type="button" class="btn btn-ghost" id="menuFromPauseBtn">返回机库</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 任务终止 -->
+    <section class="screen screen-over" id="screenOver" role="dialog" aria-modal="true" aria-label="任务终止" hidden>
+      <div class="over">
+        <p class="over-kicker">掠光艇信号中断</p>
+        <h2 class="over-title">任务终止</h2>
+        <p class="over-cause" id="overCause">掠光艇被来袭的恐龙拦截。调整航线，再闯一次裂谷。</p>
+
+        <div class="over-result">
+          <div class="over-score">
+            <span class="over-score__label">最终得分</span>
+            <strong id="finalScore">100</strong>
+            <span class="record-tag" id="recordTag" hidden>新纪录</span>
+          </div>
+          <div class="over-stats">
+            <div><span>击落恐龙</span><b id="statKills">0</b></div>
+            <div><span>回收星核</span><b id="statCores">0</b></div>
+            <div><span>撞击障碍</span><b id="statHits">0</b></div>
+            <div><span>飞行里程</span><b id="statDist">0 m</b></div>
+            <div><span>存活时间</span><b id="statTime">0.0 s</b></div>
+            <div><span>航程难度</span><b id="statDiff">中等</b></div>
+          </div>
+        </div>
+
+        <p class="over-best">本难度最高纪录 <strong id="overBest">—</strong> <span class="over-best__prev">（此前纪录 <span id="overPrevBest">—</span>）</span></p>
+
+        <div class="over-actions">
+          <button type="button" class="btn btn-primary" id="againBtn">
+            <span class="btn-primary__main">再战一局</span>
+            <span class="btn-primary__key"><kbd>Enter</kbd></span>
+          </button>
+          <button type="button" class="btn btn-ghost" id="overMenuBtn">返回机库</button>
+        </div>
+        <p class="over-tip">提示：与恐龙处在同一纵线时最危险——先开火击落，或者左右变道；障碍物无法击毁，只能闪避。</p>
+      </div>
+    </section>
+
+    <!-- 触屏控制（触屏 / 窄屏设备自动显示） -->
+    <div class="touch-controls" id="touchControls">
+      <div class="touch-pad">
+        <button type="button" class="tbtn tbtn-up" data-touch="up" aria-label="加速">▲</button>
+        <button type="button" class="tbtn tbtn-left" data-touch="left" aria-label="向左变向">◀</button>
+        <button type="button" class="tbtn tbtn-down" data-touch="down" aria-label="减速">▼</button>
+        <button type="button" class="tbtn tbtn-right" data-touch="right" aria-label="向右变向">▶</button>
+      </div>
+      <button type="button" class="tbtn tbtn-fire" data-touch="fire" aria-label="射击">射击</button>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <noscript>
+    <div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#120c09;color:#fff3e0;font-family:sans-serif;text-align:center;padding:24px;z-index:99;">
+      需要启用 JavaScript 才能驾驶掠光艇穿越裂谷。
+    </div>
+  </noscript>
+
+  <script src="game.js"></script>
+</body>
+</html>

@@ -198,7 +198,7 @@ test('逐光 · RIFT RUNNER 端到端验收', async (t) => {
   const b = await launchBrowser();
   t.after(async () => { await b.close(); });
 
-  await t.test('离线加载与主菜单：零外部依赖、内嵌字体、初始分数 100', async () => {
+  await t.test('离线加载与主菜单：零外部依赖、内嵌字体、初始分数 100 与 GitHub 图标链接', async () => {
     await b.navigate();
     await b.clearStorageAndReload();
     const info = await b.evaluate(`(() => {
@@ -206,6 +206,8 @@ test('逐光 · RIFT RUNNER 端到端验收', async (t) => {
       const res = performance.getEntriesByType('resource').map((r) => r.name);
       const scripts = Array.from(document.scripts).map((s) => s.getAttribute('src')).filter(Boolean);
       const links = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map((l) => l.getAttribute('href'));
+      const gh = document.querySelector('.top-actions a.github-link');
+      const ghRect = gh ? gh.getBoundingClientRect() : null;
       return {
         state: R.game.state,
         score: R.game.score,
@@ -215,6 +217,18 @@ test('逐光 · RIFT RUNNER 端到端验收', async (t) => {
         externalRes: res.filter((u) => !u.startsWith('file:') && !u.startsWith('data:')),
         scripts, links,
         menuCards: document.querySelectorAll('.diff-card').length,
+        github: gh ? {
+          href: gh.getAttribute('href'),
+          target: gh.getAttribute('target'),
+          rel: gh.getAttribute('rel'),
+          aria: gh.getAttribute('aria-label'),
+          title: gh.getAttribute('title'),
+          hasIcon: !!gh.querySelector('svg path'),
+          width: Math.round(ghRect.width),
+          height: Math.round(ghRect.height),
+          inTopActions: !!gh.closest('.top-actions'),
+          visible: getComputedStyle(gh).display !== 'none',
+        } : null,
       };
     })()`);
     assert.equal(info.state, 'menu');
@@ -226,6 +240,15 @@ test('逐光 · RIFT RUNNER 端到端验收', async (t) => {
     assert.deepEqual(info.scripts, ['game.js']);
     assert.deepEqual(info.links, ['styles.css']);
     assert.equal(info.menuCards, 3);
+    assert.ok(info.github, '顶栏应包含 GitHub 链接图标');
+    assert.equal(info.github.href, 'https://github.com/flyfox-game/shooting.git');
+    assert.equal(info.github.target, '_blank');
+    assert.ok(info.github.rel.includes('noopener') && info.github.rel.includes('noreferrer'), 'rel 应包含 noopener noreferrer');
+    assert.equal(info.github.inTopActions, true);
+    assert.equal(info.github.visible, true);
+    assert.equal(info.github.hasIcon, true, 'GitHub 图标应使用内联 SVG');
+    assert.ok(info.github.width >= 34 && info.github.height >= 34, '图标点击区域应便于点击');
+    assert.ok(info.github.aria.includes('https://github.com/flyfox-game/shooting.git') && info.github.title === 'https://github.com/flyfox-game/shooting.git');
   });
 
   await t.test('白昼 / 黑夜模式：按钮与 N 键切换，场景与音乐同步过渡', async () => {

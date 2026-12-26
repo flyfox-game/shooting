@@ -1,7 +1,7 @@
 # 逐光 · RIFT RUNNER — Architecture Design Document
 
 > Document version: 1.0  
-> Code covered: `index.html` (289 lines), `styles.css` (2,177 lines, build output), `game.js` (5,767 lines, build output), `standalone.html` (single-file build); development sources live in `src/` (8 script modules plus `styles.css`, about 5,900 lines); `tests/game.test.mjs` (609 lines), `tools/build.mjs` (69 lines)  
+> Code covered: `index.html` (294 lines), `styles.css` (2,226 lines, build output), `game.js` (5,767 lines, build output), `standalone.html` (single-file build); development sources live in `src/` (9 script modules totalling 5,740 lines plus 2,225 lines of stylesheet source, about 7,960 lines); `tests/game.test.mjs` (632 lines), `tools/build.mjs` (69 lines)  
 > Language: English | [简体中文](./ARCHITECTURE.zh-CN.md)
 
 ---
@@ -644,7 +644,7 @@ Main optimisations:
 | Canvas and full-screen overlays | `#scene`, `.vignette`, `#speedVignette`, `#damageFlash`, `#goldFlash` | 3D frame, vignette, speed rim glow, red hit flash, gold core flash |
 | Dynamic feedback | `#floatLayer`, `#reticle` + `#reticleLabel`, `#alert`, `#toast` | Floating score texts, reticle and lock label, obstacle warning banner, short toast |
 | Top HUD | `.hud-top` (brand + `#scoreValue` + `#scoreDelta`) | Brand and oversized score at top-left; hidden in menu and game-over |
-| Top-right actions | `.top-actions` (`#themeDay`, `#themeNight`, `#soundBtn`, `#pauseBtn`) | Day/night segmented switch, sound toggle, pause; `z-index: 30` above all overlays so they work in menu / pause / game over; pause only visible in playing and paused |
+| Top-right actions | `.top-actions` (`#themeDay`, `#themeNight`, `#soundBtn`, `#pauseBtn` and `a.github-link`) | Day/night segmented switch, sound toggle, pause and the GitHub source icon; `z-index: 30` above all overlays so they work in menu / pause / game over; pause only visible in playing and paused. The GitHub icon follows the `tank-war` top-bar external-link pattern: inline Octocat SVG + `target="_blank"` + `rel="noopener noreferrer"`, with `href` and `title` pointing to `https://github.com/flyfox-game/shooting.git`; hover brightens it onto a deeper glass panel; hit area is 38 px (34 px on mobile, 30 px in compact landscape) |
 | Bottom HUD | `.hud-speed` (`#speedValue`, `#speedFill`, `#speedBar`, `#speedState`), `.hud-threat` (9 segments under `#threatSegs`, `#threatLevel`, `#threatMul`, `#killCount`, `#coreCount`, `#threatNext`), `#hudHints` | Speed and Dynamic Threat panels, key hint bar |
 | Main menu | `#screenMenu` (`.menu`: logo lock-up, lead copy, three `.diff-card` buttons, `#startBtn`, `#menuBest`, `#menuStats`, control strip and rule summary) | Poster-like left column; right side left to the live 3D canyon |
 | Pause | `#screenPause` (`#pauseScore`, `#resumeBtn`, `#restartFromPauseBtn`, `#menuFromPauseBtn`) | `role="dialog" aria-modal="true"`; focuses Resume when opened |
@@ -766,7 +766,7 @@ The script imports only `node:fs`, `node:path` and `node:url` and depends on no 
 
 ### 9.3 Zero-Dependency Guarantee
 
-- Runtime files (`index.html`, `styles.css`, `game.js`, `standalone.html`) contain no `http(s)` resource references; the only `http://www.w3.org/2000/svg` in `index.html` is an XML namespace string inside the favicon data URI and triggers no request.
+- No external resource is ever loaded automatically: the page only requests `styles.css` and `game.js` from the same folder (fonts and icons are fully inlined). The only external hyperlink in `index.html` is the GitHub icon pointing to `https://github.com/flyfox-game/shooting.git`; it opens the repository in a new tab only when clicked and takes no part in initialisation. The favicon data URI also contains the XML namespace string `http://www.w3.org/2000/svg`, which triggers no request.
 - The runtime folder contains no `node_modules`, `package.json` or build cache; only `tools/build.mjs` and `tests/game.test.mjs` are executed by Node.js during development and verification.
 
 ---
@@ -794,7 +794,7 @@ Helpers: `waitFor(expression, timeout)` polling; `navigate / reload / clearStora
 
 | Group | What it verifies | Main assertions |
 | --- | --- | --- |
-| 1. Offline load and main menu | Initial state, fonts, resource requests, initial score | `state === 'menu'`, `score === 100`, both `document.fonts.check` calls true, no `http(s)` entries in `performance` resources, only `game.js` / `styles.css` referenced, 3 difficulty cards |
+| 1. Offline load and main menu | Initial state, fonts, resource requests, initial score, top-bar GitHub icon | `state === 'menu'`, `score === 100`, both `document.fonts.check` calls true, no `http(s)` entries in `performance` resources, only `game.js` / `styles.css` referenced, 3 difficulty cards; `.top-actions a.github-link` exists and is visible, `href === 'https://github.com/flyfox-game/shooting.git'`, `target === '_blank'`, `rel` contains `noopener` and `noreferrer`, contains an inline SVG path, hit area ≥ 34 px, and both `aria-label` and `title` include the repository URL |
 | 2. Day / night modes | Button and `N` switching, scene transition, music mood, UI state | After clicking `#themeNight`: `themeMix > 0.97`, `data-theme=night`, active button and `aria-pressed`, `audio.state === 'running'`, `audio.mood === 'night'`; after `N`: `themeMix < 0.03` |
 | 3. Difficulty settings | Pure-function scaling, menu interaction | First waves 1 < 2 < 3, increasing cap and speed, decreasing intervals; Medium T6 vs T1/T9 wave size, interval, speed and cap; zero floor; `→` / `←` / `←`, number key `2`, clicking the Hard card, `aria-checked`, summary “首波 3 只” |
 | 4. Start and arrow keys | Start flow, audio, movement, bounds, speed | `Enter` → `playing`, score 100, `audio.level > 0.0005`; right > 2.2, left moves back, bounds ±10.6; `↑` speeds up, `↓` slows down, max 44, min 17; HUD km/h equals `17 × 7.2` |

@@ -5,6 +5,7 @@ English | [简体中文](./README.md)
 A **3D rail-shooter runner** built with pure HTML + CSS + vanilla JavaScript: pilot a Lumen Skiff through the Crimson Canyon, take down walking and flying dinosaurs, recover Star Cores, dodge obstacles, and survive a dinosaur horde that tightens with every point you score.
 
 - **Play locally or online**: double-click `index.html` to open and play it directly on your computer, or visit <https://shooting.lucumt.info> for the online version.
+- **Repository**: <https://github.com/flyfox-game/shooting.git> (the GitHub icon at the top-right of the page opens it directly).
 - **Zero dependencies, no build step, no network**: no third-party libraries, no CDN, no npm packages. Every frame of 3D visuals and every sound is generated live with native Canvas 2D and the Web Audio API. No installation or network connection is required to play offline.
 - **Single-file build**: `standalone.html` inlines the HTML, CSS, script and fonts into one file that can be copied anywhere and opened directly.
 - Built on the same principles as the sibling `tank-war` project: classic scripts (`<script src>`, no ES Modules, which avoids `file://` CORS restrictions), Canvas 2D rendering, real-time Web Audio synthesis, and Node built-in tests that drive a local browser over the DevTools protocol.
@@ -54,6 +55,7 @@ A **3D rail-shooter runner** built with pure HTML + CSS + vanilla JavaScript: pi
 | `M` or the top-right speaker button | Mute / unmute all sound |
 | Home screen `←` `→` or `1` `2` `3` | Switch difficulty (Easy / Medium / Hard) |
 | `Enter` | Start game on home screen; resume on pause screen; "Play Again" on game-over screen |
+| Top-right GitHub icon | Open the project repository in a new tab <https://github.com/flyfox-game/shooting.git> |
 | Touch devices | On-screen D-pad (▲ ◀ ▼ ▶) and **射击** ("Fire") button at the bottom; a quick tap on Fire still guarantees at least one shot |
 
 The pause and game-over screens provide buttons for "Resume", "Restart", "Back to Hangar" and "Play Again", and the whole flow can also be driven from the keyboard.
@@ -149,7 +151,7 @@ The visual direction is **"canyon rally telemetry × retro sci-fi poster"**: sco
 
 Interface details:
 
-- **Top HUD**: brand and oversized score at top-left, with a pop/shake and a `+10 / +100 / -20` delta badge on score changes; day/night segmented switch, sound toggle and pause button at top-right.
+- **Top HUD**: brand and oversized score at top-left, with a pop/shake and a `+10 / +100 / -20` delta badge on score changes; day/night segmented switch, sound toggle, pause button (during a run) and the GitHub source icon at top-right.
 - **Reticle**: projected live onto the firing lane; when aligned with a dinosaur or Star Core it switches to "锁定 · 恐龙 / 锁定 · 星核" and pulses.
 - **Speed panel (bottom-left)**: large km/h readout, gradient speed bar with four ticks, and state text (Slow / Cruise / Accelerating / Max).
 - **Dynamic Threat panel (bottom-right)**: `T1–T9` badge, nine slanted segments (current segment filled by score progress), dinosaur strength multiplier, kill and core counters, and points to the next level.
@@ -208,6 +210,7 @@ shooting/
 ├── styles.css                 # Build output: complete stylesheet with embedded fonts
 ├── game.js                    # Build output: merged single classic script (no modules, no deps)
 ├── standalone.html            # Build output: fully inlined single-file version
+├── CNAME                      # GitHub Pages custom domain (shooting.lucumt.info)
 ├── README.md                  # Chinese README
 ├── README.en.md               # English README (this file)
 ├── ARCHITECTURE.zh-CN.md      # Architecture Design Document (Chinese)
@@ -253,7 +256,7 @@ node --test tests/game.test.mjs
 
 The tests launch a headless browser through the DevTools protocol and open `file://…/index.html` directly, covering:
 
-1. Offline load, main menu, embedded fonts, zero external resource requests and initial score 100;
+1. Offline load, main menu, embedded fonts, zero external resource requests, initial score 100 and the top-bar GitHub icon link (URL, new-tab target, `rel` and accessible attributes);
 2. Day/night switching via buttons and the `N` key, scene transition, UI state and music mood sync;
 3. Difficulty selection (cards / arrow keys / number keys), increasing counts and speeds across difficulties, and score-driven dynamic parameters;
 4. Starting a game, audio unlock and live output level, `←→` steering and bounds, `↑↓` speed changes and limits;

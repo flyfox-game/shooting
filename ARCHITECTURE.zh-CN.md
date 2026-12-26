@@ -1,7 +1,7 @@
 # 逐光 · RIFT RUNNER — 架构设计文档
 
 > 文档版本：1.0  
-> 对应代码：`index.html`（289 行）、`styles.css`（2177 行，构建产物）、`game.js`（5767 行，构建产物）、`standalone.html`（单文件版）；开发源码位于 `src/`（8 个脚本模块与 `styles.css`，合计约 5,900 行）；`tests/game.test.mjs`（609 行）、`tools/build.mjs`（69 行）  
+> 对应代码：`index.html`（294 行）、`styles.css`（2226 行，构建产物）、`game.js`（5767 行，构建产物）、`standalone.html`（单文件版）；开发源码位于 `src/`（9 个脚本模块合计 5,740 行，外加样式源码 2,225 行，共约 7,960 行）；`tests/game.test.mjs`（632 行）、`tools/build.mjs`（69 行）  
 > 语言：简体中文 | [English](./ARCHITECTURE.md)
 
 ---
@@ -638,7 +638,7 @@ mesh = {
 | 画布与全屏叠加 | `#scene`、`.vignette`、`#speedVignette`、`#damageFlash`、`#goldFlash` | 3D 画面、暗角、速度晕影、撞击红闪、星核金闪 |
 | 动态反馈层 | `#floatLayer`、`#reticle` + `#reticleLabel`、`#alert`、`#toast` | 浮动得分文字、准星与锁定标签、障碍预警条、短提示条 |
 | 顶部 HUD | `.hud-top`（品牌 + `#scoreValue` + `#scoreDelta`） | 左上品牌与超大得分；菜单与结束状态隐藏 |
-| 右上操作区 | `.top-actions`（`#themeDay`、`#themeNight`、`#soundBtn`、`#pauseBtn`） | 昼夜分段开关、声音开关、暂停；`z-index: 30` 高于所有弹层，菜单 / 暂停 / 结束状态均可操作；暂停按钮仅在游戏与暂停状态显示 |
+| 右上操作区 | `.top-actions`（`#themeDay`、`#themeNight`、`#soundBtn`、`#pauseBtn` 与 `a.github-link`） | 昼夜分段开关、声音开关、暂停与 GitHub 源码图标；`z-index: 30` 高于所有弹层，菜单 / 暂停 / 结束状态均可操作；暂停按钮仅在游戏与暂停状态显示。GitHub 图标仿照 `tank-war` 顶栏外链实现：内联 SVG 八爪猫图标 + `target="_blank"` + `rel="noopener noreferrer"`，`href` 与 `title` 指向 `https://github.com/flyfox-game/shooting.git`，悬停时提亮并切到更深的毛玻璃面板，点击区域 38px（移动端 34px、横屏 30px） |
 | 底部 HUD | `.hud-speed`（`#speedValue`、`#speedFill`、`#speedBar`、`#speedState`）、`.hud-threat`（`#threatSegs` 9 段、`#threatLevel`、`#threatMul`、`#killCount`、`#coreCount`、`#threatNext`）、`#hudHints` | 航速与动态威胁面板、操作提示条 |
 | 主菜单 | `#screenMenu`（`.menu`：标题 Logo、引导文案、`.diff-card × 3`、`#startBtn`、`#menuBest`、`#menuStats`、操作条与规则摘要） | 海报式左栏；右侧留给实时 3D 峡谷 |
 | 暂停 | `#screenPause`（`#pauseScore`、`#resumeBtn`、`#restartFromPauseBtn`、`#menuFromPauseBtn`） | `role="dialog" aria-modal="true"`；打开时聚焦「继续航程」 |
@@ -760,7 +760,7 @@ mesh = {
 
 ### 9.3 零依赖保证
 
-- 运行时文件（`index.html`、`styles.css`、`game.js`、`standalone.html`）中不包含任何 `http(s)` 资源引用；`index.html` 中唯一的 `http://www.w3.org/2000/svg` 是 favicon Data URI 内的 XML 命名空间字符串，不会发起请求。
+- 运行时不会自动加载任何外部资源：页面仅请求同目录的 `styles.css` 与 `game.js`（字体与图标全部内联）。`index.html` 中唯一的外部超链接是右上角 GitHub 图标指向的 `https://github.com/flyfox-game/shooting.git`，仅在用户点击时于新标签页打开仓库，不参与页面初始化；另有 favicon Data URI 内的 XML 命名空间字符串 `http://www.w3.org/2000/svg`，不会发起请求。
 - 运行时目录不存在 `node_modules`、`package.json` 或构建缓存；仅 `tools/build.mjs` 与 `tests/game.test.mjs` 在开发/验收时由 Node.js 直接执行。
 
 ---
@@ -788,7 +788,7 @@ Page.enable / Runtime.enable / Emulation.setDeviceMetricsOverride(1440×900, dpr
 
 | 分组 | 验证内容 | 主要断言 |
 | --- | --- | --- |
-| 1. 离线加载与主菜单 | 初始状态、字体、资源请求、初始分数 | `state === 'menu'`、`score === 100`、`document.fonts.check` 两项字体为真、`performance` 资源中无 `http(s)`、脚本/样式引用仅 `game.js` / `styles.css`、3 张难度卡片 |
+| 1. 离线加载与主菜单 | 初始状态、字体、资源请求、初始分数、顶栏 GitHub 图标 | `state === 'menu'`、`score === 100`、`document.fonts.check` 两项字体为真、`performance` 资源中无 `http(s)`、脚本/样式引用仅 `game.js` / `styles.css`、3 张难度卡片；`.top-actions a.github-link` 存在且可见、`href === 'https://github.com/flyfox-game/shooting.git'`、`target === '_blank'`、`rel` 含 `noopener` 与 `noreferrer`、含内联 SVG 路径、点击区域 ≥ 34px、`aria-label` 与 `title` 均包含仓库地址 |
 | 2. 白昼 / 黑夜模式 | 按钮与 `N` 键切换、场景过渡、音乐情绪、界面状态 | 点击 `#themeNight` 后 `themeMix > 0.97`、`data-theme=night`、按钮激活态与 `aria-pressed`、`audio.state === 'running'`、`audio.mood === 'night'`；`N` 切回后 `themeMix < 0.03` |
 | 3. 难度设置 | 纯函数缩放关系、菜单交互 | 三档首波 1 < 2 < 3、同屏上限与速度递增、间隔递减；中等 T6 对比 T1/T9 的波次、间隔、速度、上限；0 分下限；`→`/`←`/`←`、数字键 `2`、点击困难卡片、`aria-checked`、摘要显示「首波 3 只」 |
 | 4. 开始与方向键 | 开始流程、音频、移动、边界、速度 | `Enter` 后 `playing`、分数 100、`audio.level > 0.0005`；右移 > 2.2、左移回退、边界 ±10.6；`↑` 加速、`↓` 减速、上限 44、下限 17；HUD km/h 与 `17 × 7.2` 一致 |

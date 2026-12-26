@@ -14,7 +14,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const PAGE_URL = pathToFileURL(path.join(ROOT, 'index.html')).href;
-const STANDALONE_URL = pathToFileURL(path.join(ROOT, 'standalone.html')).href;
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const KEYS = {
@@ -641,28 +640,6 @@ test('逐光 · RIFT RUNNER 端到端验收', async (t) => {
     assert.equal(persisted.cardBest, '345');
     assert.equal(persisted.menuBest, '345');
     assert.equal(persisted.active, true);
-  });
-
-  await t.test('单文件版本 standalone.html 可独立运行', async () => {
-    await b.navigate(STANDALONE_URL);
-    const info = await b.evaluate(`({
-      styleLinks: document.querySelectorAll('link[rel="stylesheet"]').length,
-      scriptSrcs: Array.from(document.scripts).map((s) => s.getAttribute('src')).filter(Boolean).length,
-      inlineCss: Array.from(document.querySelectorAll('style')).some((s) => s.textContent.includes('.screen-menu')),
-      inlineJs: Array.from(document.scripts).some((s) => s.textContent.includes('RiftRunner') || s.textContent.includes('bootRiftRunner')),
-      fonts: document.fonts.check('16px "Smiley Sans"'),
-    })`);
-    assert.equal(info.styleLinks, 0, '单文件版不应引用外部样式');
-    assert.equal(info.scriptSrcs, 0, '单文件版不应引用外部脚本');
-    assert.equal(info.inlineCss, true);
-    assert.equal(info.inlineJs, true);
-    assert.equal(info.fonts, true);
-    await b.press('Enter');
-    await delay(500);
-    const s = await b.state();
-    assert.equal(s.state, 'playing');
-    assert.equal(s.score, 100);
-    assert.equal(s.audio.state, 'running');
   });
 
   await t.test('全程无未捕获的运行时异常', () => {

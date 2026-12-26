@@ -1,7 +1,7 @@
 # 逐光 · RIFT RUNNER — Architecture Design Document
 
 > Document version: 1.1  
-> Code covered: `index.html` (299 lines), `styles.css` (2,251 lines, build output), `game.js` (6,415 lines, build output), `standalone.html` (single-file build, 8,968 lines); development sources live in `src/` (9 script modules totalling 6,388 lines plus 2,250 lines of stylesheet source, about 8,638 lines); `tests/game.test.mjs` (671 lines), `tools/build.mjs` (69 lines)  
+> Code covered: `index.html` (299 lines), `styles.css` (2,251 lines, build output), `game.js` (6,515 lines, build output); development sources live in `src/` (9 script modules totalling 6,488 lines plus 2,250 lines of stylesheet source, about 8,738 lines); `tests/game.test.mjs` (648 lines), `tools/build.mjs` (54 lines)  
 > Language: English | [简体中文](./ARCHITECTURE.zh-CN.md)
 
 ---
@@ -17,23 +17,23 @@ Build a **3D rail-shooter runner** in pure HTML, CSS and vanilla JavaScript that
 - **Two complete worlds — day and night**: sky, sun / moon, stars, clouds, canyon, road, crystals, particles, HUD and music arrangement switch together, blending smoothly over about 1.1 s and remembering the preference.
 - **Fully procedural audio**: a 112 BPM adaptive synth soundtrack, canyon wind, speed-dependent engine hum and nine real-time synthesized sound effects with independent layers. Once unlocked by the first interaction, background music runs through the menu, gameplay, pause (ducked) and the game-over screen.
 - **Dinosaur theme**: three species — the fast walking Raptor, the heavy walking T-Rex and the weaving, flying Pterosaur. All are assembled procedurally from basic primitives with analytic animation.
-- **Zero dependencies, offline, verifiable**: following the sibling `tank-war` project — classic scripts + IIFE (no ES Modules, which are restricted by `file://` CORS), no third-party libraries, no CDN, no external resource requests; `standalone.html` is a fully inlined single file; `window.__RIFT__` provides a debug interface and a zero-dependency end-to-end test suite drives a real browser.
+- **Zero dependencies, offline, verifiable**: following the sibling `tank-war` project — classic scripts + IIFE (no ES Modules, which are restricted by `file://` CORS), no third-party libraries, no CDN, no external resource requests; `window.__RIFT__` provides a debug interface and a zero-dependency end-to-end test suite drives a real browser.
 
 ### 1.2 Key Constraints and Design Trade-offs
 
 | Constraint | Architectural decision |
 | --- | --- |
-| Must run by double-clicking the HTML, no build tool at runtime | Runtime artifacts are static files: `index.html` only references `styles.css` and `game.js` in the same folder; `game.js` is a classic script inside a single IIFE and uses no ES Modules; `standalone.html` inlines all three plus fonts. `tools/build.mjs` only merges sources during development — playing never requires Node.js |
+| Must run by double-clicking the HTML, no build tool at runtime | Runtime artifacts are static files: `index.html` only references `styles.css` and `game.js` in the same folder; `game.js` is a classic script inside a single IIFE and uses no ES Modules. `tools/build.mjs` only merges sources during development — playing never requires Node.js |
 | Zero third-party dependencies, works offline | No Three.js, game engine, audio files or images. 3D rendering, models, particles, stars, distant ridges, clouds, explosions, music and sound effects are all generated live by native Canvas 2D / Web Audio API code. The only external assets are two open-source typefaces (Smiley Sans subset + Barlow Condensed), embedded as base64 in `styles.css` to avoid `file://` font CORS issues |
-| An existing `tank-war` project as the implementation model | Keep the “native scripts + Canvas + Web Audio + Node built-in tests driving a local browser” approach and file organisation; on top of that add a source concatenation tool, a single-file build and a fuller end-to-end suite |
+| An existing `tank-war` project as the implementation model | Keep the “native scripts + Canvas + Web Audio + Node built-in tests driving a local browser” approach and file organisation; on top of that add a source concatenation tool and a fuller end-to-end suite |
 | “3D view” rather than 2D fake perspective | A custom lightweight software 3D pipeline: real camera basis vectors, perspective projection, near-plane clipping, back-face culling, world-normal lighting, linear fog, painter's sorting and a depth-sorted additive glow pass. Every entity is described by 3D meshes and transform matrices |
 | Dinosaurs must include walking and flying kinds | The bestiary is fixed to `raptor` (walk), `rex` (walk) and `ptera` (fly). Each species has its own hit radius, speed modifier, spawn weight, root height and animated parts; `MONSTER_INFO.kind` marks `walk` / `fly` |
-| Dinosaurs, peaks and road must look realistic with smooth lines | Three smooth lofting primitives (`primLoft / primSpine / primEllipsoid`) build continuous elliptical-section bodies for dinosaur torsos, necks, skulls, tails and limbs and the arch tube; peaks are 9–11-segment lofted solids elongated along the road; natural low-saturation countershading and sandstone strata replace neon strips, spawn rings, bounce scaling and exaggerated swings |
-| Peaks must be contiguous and varied, some piercing the sky, never on the road | 2 peaks per side per chunk (1 back + 1 front, staggered every 22 units along z), elongated along the road (`zs = 1.9–2.0`) so they overlap deeply; heights raised by half over the original ranges (front 15–24.75, back 24.75–36) with a 36% chance of a 54–81 giant; mountains are never yawed and the front row sits at x ≥ 26.2, keeping every peak and prop vertex outside the road edge (|x| = 13.8) |
+| Dinosaurs, canyon walls and road must look realistic with smooth lines | Three smooth lofting primitives (`primLoft / primSpine / primEllipsoid`) build continuous elliptical-section bodies for dinosaur torsos, necks, skulls, tails and limbs and the arch tube; canyon walls are continuous terraced cross-sections lofted along the road (18 columns near, 8 far) and stone towers use lofted solids; natural low-saturation countershading and sandstone strata replace neon strips, spawn rings, bounce scaling and exaggerated swings |
+| Both sides should read as a continuous canyon, varied in height, some piercing the sky, never on the road | Each side gets one seamless terraced canyon wall per chunk (`addCanyonWall`, global phase period 352 matching the chunk loop): three steep cliff tiers + two horizontal ledges + cap rock and flat rim, wall height undulating between 15 and 55 along the road; a 36% chance of a 54–81 stone tower behind the wall; the innermost cliff-foot vertex stays at x ≥ 15.2, so walls and all roadside props remain outside the road edge (|x| = 13.8) |
 | Mute mode needs a toggle key | `M` toggles mute for all sound on any screen; the top-right sound button carries an `M` badge, and the HUD hint bar, main menu control strip and pause dialog all label `M 静音` |
 | Difficulty must adapt dynamically to the score | Every spawn parameter is a pure function of `(difficulty, score)`: every 120 points raise the threat tier by 1 (up to 9 levels), and wave size, speed, interval, alive cap and obstacle interval all scale continuously. `game.params` is refreshed every frame |
 | Sound must span the whole flow and cues must differ | A single `AudioEngine` owns separate music, SFX and ambience buses; music reads the day/night mood at each bar; pause only ducks music without stopping the scheduler; mute acts on master gain; the three hit cues use completely different synthesis recipes |
-| Animation quality and performance must coexist | About 700–950 visible faces while cruising, around 3,200 at the peak of an extreme Hard wave; canyon chunks ship near / far LOD meshes; glows use a quantised-colour cache of 64×64 sprites; render scale caps at 1.5 / 1.25 depending on screen; faces deep in fog, off-screen or sub-pixel are culled; lofted tubes keep end caps only where visible |
+| Animation quality and performance must coexist | About 1,100–1,500 visible faces while cruising, about 30 FPS in an extreme Hard wave; canyon chunks ship near / far LOD meshes; glows use a quantised-colour cache of 64×64 sprites; render scale caps at 1.5 / 1.25 depending on screen; faces deep in fog, off-screen or sub-pixel are culled; lofted tubes keep end caps only where visible |
 | Testable and reproducible | All logic is exposed through `window.__RIFT__`; tests use Node.js 22+ built-in `node:test`, `fetch` and `WebSocket` to speak the DevTools protocol to a local Edge / Chrome and open the `file://` page directly |
 
 ### 1.3 Requirements Traceability Matrix
@@ -54,9 +54,9 @@ Build a **3D rail-shooter runner** in pure HTML, CSS and vanilla JavaScript that
 | 12. Background sound throughout | `src/10-audio.js` (`startMusic`, `startAmbience`, `setEngine`, `setPaused`, `setPlaying`), `src/70-ui.js` (unlock on first interaction) | Group 4 output level; Group 10 game-over continuity and scheduler progress |
 | 13. Three distinct realistic cue sounds | `playHitMonster`, `playHitEnergy`, `playHitObstacle` (`src/10-audio.js`) | Group 5: independent SFX records; debug log `audio.sfxLog` |
 | Added: dinosaurs (walking + flying) | `MONSTER_INFO`, `rollMonsterType`, `buildRaptorModel`, `buildPteraModel`, `buildRexModel` | Group 6: bestiary, `kind`, spawn pool |
-| Added: `tank-war` style direct-open, zero dependencies | Classic-script artifacts, embedded fonts, `tools/build.mjs`, `standalone.html` | Group 1: no external resources; Group 11: single-file build runs independently |
+| Added: `tank-war` style direct-open, zero dependencies | Classic-script artifacts, embedded fonts, `tools/build.mjs` | Group 1: no external resources; only same-folder `game.js` / `styles.css` referenced |
 | Added: realistic dinosaurs / canyon road and smooth lines | `src/20-render.js` (`primLoft / primSpine / primEllipsoid`), `src/30-models.js` (three lofted dinosaurs, `countershade`), `src/40-world.js` (`addMountain`, `addRockArch`, `drawGround`, `drawRoad`), `src/00-config.js` (`THEMES`) | Visual screenshots, face counts and zero runtime errors |
-| Added: halved contiguous peaks, +50% height, sky-piercing giants, never on the road | `src/40-world.js` (`rows` and giant logic in `buildSceneryChunk`, `zs` elongation and zero yaw in `addMountain`), near/far LOD submission | Group 7: non-arch chunks min \|x\| ≥ 14.0, arch road clearance, a peak ≥ 54 exists |
+| Added: continuous canyon walls, high-wall sections, sky-piercing stone towers, never on the road | `src/40-world.js` (`addCanyonWall`, `getCanyonPhases`, `wrapBump`, `addMountain` towers, `buildSceneryChunk`), near/far LOD submission | Group 7: non-arch chunks min \|x\| ≥ 14.0, arch road clearance, a peak ≥ 54 exists |
 | Added: mute toggle key `M` | `src/70-ui.js` (`KeyM` in `onKeyDown`, `toggleSound`, `updateSoundUI`), `index.html` (HUD / menu / pause hints and the button's `M` badge) | Group 9: `M` mute plus all four hint labels |
 
 ---
@@ -155,17 +155,15 @@ src/00-config.js ─┐
 src/10-audio.js  ─┤
 src/20-render.js ─┤
 src/30-models.js ─┤   tools/build.mjs (Node built-ins only)
-src/40-world.js  ─┼──────────────────────────────────────► game.js (238.0 KB, classic script + IIFE)
-src/50-effects.js─┤                                           ▲
-src/60-game.js   ─┤                                           │ inline
+src/40-world.js  ─┼──────────────────────────────────────► game.js (241.7 KB, classic script + IIFE)
+src/50-effects.js─┤
+src/60-game.js   ─┤
 src/70-ui.js     ─┤   src/styles.css + assets/fonts/*.woff2 ─► styles.css (305.4 KB, fonts as base64)
-src/80-main.js   ─┘                                           │
-index.html ──────────────────────────────────────────────────┴─► standalone.html (560.8 KB, fully inlined)
+src/80-main.js   ─┘
 ```
 
 - The build script lists scripts in `src/` matching `/^\d+-.*\.js$/` in sorted order, trims each, joins them with separator comments, and wraps everything in `(function () { 'use strict'; … })();` with a banner at the top.
 - Five font placeholders in `src/styles.css` (`__FONT_SMILEY__`, `__FONT_BARLOW_500__` … `__FONT_BARLOW_800__`) are replaced by the `data:font/woff2;base64,…` form of the matching `.woff2` files to produce `styles.css`.
-- `standalone.html` copies `index.html`, replaces `<link rel="stylesheet" href="styles.css">` with an inline `<style>` block and `<script src="game.js"></script>` with an inline `<script>`, and appends “（单文件离线版）” to the title.
 - Because all scripts end up inside one function scope, modules collaborate through top-level declarations directly — no module loader, no bundler runtime, no `import/export`.
 
 ### 2.5 Coordinates, Units and Time
@@ -459,7 +457,7 @@ mesh = {
 - `orientFaces(verts, faces, center)` flips winding whenever the face normal points toward the convex body's centre, keeping back-face culling correct.
 - Primitive builders: `primBox` (6 faces, per-face colours), `primFrustum` (n-sided truncated prism; a top radius of 0.0001 yields a cone; no bottom face by default), `primPyramid` (n-sided pyramid; no bottom face by default), `primOcta` (gem-like octahedron), `primIcosa` (icosahedron with three-axis scale and alternating `altColor`), `prismXZ` (XZ polygon extruded along Y, used for the hull and wing membranes).
 - Smooth lofting primitives (added for realism):
-  - `primLoft(rings, segs, color, opts)`: a surface of revolution from elliptical rings stacked along Y. A ring `{ y, rx, rz?, ox?, oz?, c? }` with `rx / rz = 0` collapses to a pole; `colorFn(band, seg, segs)` colours faces individually (countershading and stripes) and `radialFn(ring, seg, segs)` scales each vertex radially (erosion lobes on peaks); `orientFaces` fixes winding around the ring centre. Peaks, arch cap rocks and shrub cones all use it.
+  - `primLoft(rings, segs, color, opts)`: a surface of revolution from elliptical rings stacked along Y. A ring `{ y, rx, rz?, ox?, oz?, c? }` with `rx / rz = 0` collapses to a pole; `colorFn(band, seg, segs)` colours faces individually (countershading and stripes) and `radialFn(ring, seg, segs)` scales each vertex radially (erosion lobes on peaks); `orientFaces` fixes winding around the ring centre. Stone towers, arch cap rocks and shrub cones all use it; the continuous canyon walls use the custom ribbon mesh described in 5.5.
   - `primSpine(points, radii, segs, color, opts)`: an elliptical-section tube lofted along a 3D polyline, with `radii[i]` giving lateral / vertical radii. Each centre builds a stable cross-section frame from the tangent (upright for horizontal tangents, a fixed fallback axis for vertical ones); each face is oriented outward relative to its band midpoint (`orientFaceToward`); `colors` / `colorFn` colour per band and per face; `capStart / capEnd` add triangle-fan caps by default and can be disabled when an end is buried in the torso or a neighbouring part. Dinosaur torsos, necks, skulls and snouts, tails, limbs, claws, wing bones and the arch tube all use it.
   - `primEllipsoid(rx, ry, rz, lon, lat, color, opts)`: a latitudinal ellipsoid (two poles plus latitude rings, built on `primLoft`) for eyes, foot pads and rounded boulders.
 - Omitting bottom faces and hidden end caps by default is a deliberate optimisation: cross-sections seated in a body or the ground are never visible, and only visible ends keep caps.
@@ -524,19 +522,18 @@ mesh = {
 
 **Canyon chunk content** (randomised per side; every vertex lies outside the road edge `|x| = 13.8`):
 
-- 2 smooth lofted peaks per side (`addMountain`; silhouette drawn from flat-topped `mesa`, lower `butte`, slender `spire` and pointed `crag`; near profiles carry 7–9 colour bands, far profiles 5–7):
-  - Back row, 1 peak: `x = ±(31 + rng × 5.5)`, height 24.75–36, lateral radius R 6.6–8.0, elongated along z with `zs = 1.9`, z centre in the middle of the chunk (±0.7 jitter), 11 segments near / 6 far;
-  - Front row, 1 peak: `x = ±(26.2 + rng × 1.8)`, height 15–24.75, R 5.4–6.4, `zs = 2.0`, z centre on the chunk boundary (`-22 ± 0.7`), 9 segments near / 5 far, interlocking with the next chunk's back-row peak;
-  - Along one side a peak appears every 22 units alternating front, back, front, back…; the z radii of adjacent peaks sum to more than 22, so front and back rows and adjacent chunks overlap by more than 12 units into a continuous wall; height ranges are the original ranges (far mesas 15–23, secondary mesas 8–14) raised by 50%, and no low peaks exist;
-  - Mountains are never yawed as a whole (`yaw = 0`), so the elongated long axis always follows the road; lean `leanK` is 0.22 (mesa / butte) or 0.3 (spire / crag), and even with radial lobes the innermost front-row vertex stays beyond x ≈ 14.5;
-  - With a 36% chance an extra sky-piercing giant is placed further back: `x = ±(42 + rng × 9)`, R 5.6–8.0, height 54–81, spire (72%) or crag (28%), 10 segments near / 6 far, its summit able to pass clouds and far ridges;
-  - Near and far peaks share position, size and style but use separate random seeds for colours, lobes and lean;
+- One seamless terraced canyon wall per side (`addCanyonWall(b, side, idx, cols)`; 18 columns near, 8 far, spacing about 2.6 / 6.3 units):
+  - Each column is generated from periodic functions of global distance `g = idx × 44 + z` (period 352, matching the chunk loop; adjacent chunks on the same side use the same `g` at their joint, so vertices coincide exactly and the canyon has no seams): wall height `H = 28.4 + 4.8 w4 + 2.8 w8 + 1.6 w12 + 2.0 w2 + 1.0 w16 + 0.45 w24 + high-wall bumps` (`w_k` are sines of the matching period, with fixed phases per side), rolling between 15 and 41 along the road and lifted by about 8–16 across two `wrapBump` high-wall sections per side (roughly 45–55 in total); cliff-foot position `Fx = 23.5 + 1.5 w4 + 0.7 w8 + 0.3 w12 + 0.2 w24 + 0.12 w16`, talus width `Wt = 4.3 + 0.8 w4 + 0.4 w8 + 0.14 w24`, innermost vertex `Fx − Wt ≥ 15.2`;
+  - 12 profile points form 11 colour bands: talus apron (`Fx − Wt, -1.0` → cliff foot `Fx, yT` with `yT = 0.19H + 0.5`) → three steep cliff tiers (each split into 57% and 43% bands that step outwards by only `b1 / b2 / b3 ≈ 0.65–1.2`, giving near-80° walls) → a horizontal rock ledge between tiers (0.3 units thick, stepping in by `l1 / l2 ≈ 0.4–1.1`, `cliffPale`) → cap rock (0.5 high) and a 3.4-unit flat rim plateau (`cliffFar`);
+  - Strata colours: `talus` → lower cliff (right side `cliffNear / cliffDark`, left side `cliffMid / cliffNear`) → ledge `cliffPale` → middle cliff (right `cliffMid / cliffNear`, left `cliffMid / cliffDark`) → ledge → upper cliff (right `cliffMid / cliffPale`, left `cliffNear / cliffPale`) → cap / rim `cliffFar`; left and right walls carry different strata, each running horizontally and continuously along the wall;
+  - Vertices go straight into a custom ribbon mesh (12 points per column, 11 quads between adjacent columns); every quad calls `orientFaceToward` with an interior reference point (outermost quad point pushed 2.4 further outwards and 0.9 down) so all faces look toward the road;
+- With a 36% chance a sky-piercing stone tower is added behind the wall (`addMountain`, `style = 'spire'`): `x = ±(43 + rng × 9)`, R 5.6–8.0, height 54–81, 10 segments near / 6 far, with an overhanging cap rock, its summit able to pass clouds and far ridges;
 - 1 main boulder + 2 small stones (`addBoulder`: `primEllipsoid` 7×4 / 5×3 with radial perturbation; main boulder at `x = ±[17.0, 20.2]`);
 - 2 shrubs (`addShrub`: 2 four-segment, two-band branch cones each, at `x = ±[14.9, 16.9]`, near mesh only);
 - 72% chance of a crystal cluster (`x = ±[15.0, 15.9]`, two emissive octahedral shards, `e = 1`, one glow anchor; only one shard in the far mesh);
 - 2 dune / wash decals and 5 shoulder pebbles (position and colour data only, consumed by `drawGround`);
 - When `idx % 4 === 2` (chunks 2 and 6) a natural rock arch spans the canyon (`addRockArch`): 20 centre points along the ellipse `(rx = 18.5, ry = 13.0, baseY = -1.1)` (12 in the far mesh) are lofted with `primSpine` into a 10-segment elliptical tube (6 far), depth radius 2.65–3.4 and in-plane half-thickness 1.55–2.7 (thicker at the feet), coloured along the arch in strata bands; 5 lofted cap rocks (3 far) sit on the crown and shoulders. The feet land at |x| ≈ 15.8, outside the road edge, and the span keeps clearance above the road.
-- **LOD submission**: `submitScenery` skips chunks with `ch.z - 20 > camZ + fogFar × 0.82`; otherwise it submits `meshFar` when `ch.z - camZ > 74` and `mesh` near the camera. One chunk is 522–933 faces near (661 on average) and 164–320 far (216 on average).
+- **LOD submission**: `submitScenery` skips chunks with `ch.z - 20 > camZ + fogFar × 0.82`; otherwise it submits `meshFar` when `ch.z - camZ > 70` and `mesh` near the camera. One chunk is 570–1005 faces near (798 on average) and 192–407 far (317 on average).
 
 ### 5.6 Model Inventory
 
@@ -569,14 +566,14 @@ Continuous emitters: engine exhaust emits one particle per nozzle every 0.07 s (
 
 | Scene | Faces entering the solid pass | Measured on headless Edge (1440×900, software raster) |
 | --- | --- | --- |
-| Main menu / cruising (no or few entities) | scenery ≈ 600–950 | ≈ 45–59 FPS, `drawMs ≈ 8–11 ms` |
-| Regular gameplay (4–8 dinosaurs + obstacles + core) | ≈ 1,200–2,000 | ≈ 35–50 FPS |
-| Peak wave (Hard, 16 dinosaurs on screen, score 2200+) | ≈ 2,000 on average, ≈ 3,200 peak | `drawMs ≈ 17–20 ms`, ≈ 30 FPS (headless, no GPU; faster with GPU-accelerated Canvas) |
+| Main menu / cruising (no or few entities) | scenery ≈ 1,100–1,500 | ≈ 43–55 FPS, `drawMs ≈ 10–13 ms` |
+| Regular gameplay (4–8 dinosaurs + obstacles + core) | ≈ 1,600–2,500 | ≈ 32–45 FPS |
+| Peak wave (Hard, 16 dinosaurs on screen, score 2200+) | ≈ 2,500 on average, ≈ 3,700 peak | `drawMs ≈ 19–23 ms`, ≈ 28–30 FPS (headless, no GPU; faster with GPU-accelerated Canvas) |
 
 Main optimisations:
 
-- **Canyon LOD**: every chunk builds a detailed near mesh and a lightweight far mesh (near 522–933 faces, 661 on average; far 164–320, 216 on average). Chunks whose centre is more than 74 units from the camera switch to the far mesh, and chunks beyond 82% of the fog distance are skipped. The far mesh keeps every peak and the main boulder; only small stones, shrubs and spires are near-only;
-- **Model face budget**: lofted tubes cap only visible ends and small parts use 4–6 segment sections; dinosaurs are 355–624 faces each; props stay rounded but lean (7×4 ellipsoid for the main boulder, 5×3 stones, 4-segment shrub cones);
+- **Canyon LOD**: every chunk builds a detailed near mesh and a lightweight far mesh (near 570–1005 faces, 798 on average; far 192–407, 317 on average). Chunks whose centre is more than 70 units from the camera switch to the far mesh, and chunks beyond 82% of the fog distance are skipped. The far mesh keeps the whole wall (8 coarse columns), towers and the main boulder; only small stones and shrubs are near-only;
+- **Model face budget**: lofted tubes cap only visible ends and small parts use 4–6 segment sections; dinosaurs are 355–624 faces each; each canyon wall carries 11 colour bands (18 columns near, 8 far); stone towers carry 12–15 colour bands (10 segments near, 6 far); props stay rounded but lean (7×4 ellipsoid for the main boulder, 5×3 stones, 4-segment shrub cones);
 - **Road distance LOD**: patches, wheel wear, cracks, paint chips, sand tongues and curb joints draw only when `near > 0.04` (inside roughly 64–132 units); far tiles keep asphalt tone, lane markings, curbs and reflectors;
 - directional glows use cached, colour-quantised sprites (no per-frame `createRadialGradient`);
 - `submitMesh` uses growable `Float64Array` scratch buffers and `Math.sqrt` instead of `Math.hypot`;
@@ -773,16 +770,15 @@ Every keydown first calls `audio.unlock()` on `window`; `Ctrl/Meta/Alt` combinat
 | Step | Description | Output |
 | --- | --- | --- |
 | 1 | List files in `src/` matching `/^\d+-.*\.js$/`, sort by name → `00-config … 80-main`; add separator comments and trim each file | merged body |
-| 2 | Prepend a 7-line banner and wrap in `(function () { 'use strict'; … })();` | `game.js` (about 238 KB, 6,415 lines) |
+| 2 | Prepend a 7-line banner and wrap in `(function () { 'use strict'; … })();` | `game.js` (about 242 KB, 6,515 lines) |
 | 3 | Read `src/styles.css` and replace 5 font placeholders with base64 Data URIs of `assets/fonts/*.woff2` | `styles.css` (about 305 KB, 2,251 lines) |
-| 4 | Read `index.html`, inline `<style>` and `<script>`, replace `<title>` with the single-file title | `standalone.html` (about 561 KB, 8,968 lines) |
 
 The script imports only `node:fs`, `node:path` and `node:url` and depends on no npm package. Sizes drift slightly with file headers and the font subset.
 
 ### 9.2 Fonts and Subsetting
 
 - `assets/fonts/` holds the full Smiley Sans woff2 (about 1.15 MB, used to generate the subset), the Smiley Sans subset `SmileySans-Subset.woff2` (about 108 KB, covering the 880+ unique characters appearing in `index.html` and `src/` at build time plus Latin letters, digits and common punctuation), Barlow Condensed 500/600/700/800 (about 20–22 KB each), and `LICENSE.txt`.
-- Fonts are embedded into the final `styles.css` via `@font-face` `data:font/woff2;base64,…`; `index.html` makes no direct font requests, so there is no CORS issue under `file://` and `standalone.html` can be distributed on its own.
+- Fonts are embedded into the final `styles.css` via `@font-face` `data:font/woff2;base64,…`; `index.html` makes no direct font requests, so there is no CORS issue under `file://`.
 - The subset is generated once on a development machine with `subset-font` (HarfBuzz WASM) and committed as a static source; `tools/build.mjs` itself does not depend on that tool. If new Chinese text is added to the UI, regenerate the subset before building.
 
 ### 9.3 Zero-Dependency Guarantee
@@ -825,16 +821,15 @@ Helpers: `waitFor(expression, timeout)` polling; `navigate / reload / clearStora
 | 8. Actual dynamic spawning | Low vs high score over the same 4 seconds | On Hard, 4-second spawn count at 100 points `low`, at 1300 points `high ≥ 1.4 × low`; top speed among surviving dinosaurs `high > low + 3`; `high.tier > low.tier` |
 | 9. Pause and mute | Keyboard / button pause, freeze, mute and shortcut hints | `P` → `paused`, overlay visible, `audio.paused`, `elapsed` unchanged for 350 ms, button label becomes “继续”; `P` and button resume; `M` and button toggle mute and update `aria-pressed` / “音效 关”; HUD hints, menu control strip and pause dialog contain `M 静音`, the sound button has an `M` badge and its `title` contains `(M)` |
 | 10. Death, results and persistence | Death sequence, result fields, music continuity, restart, best score, persistence across reload | Spawned Pterosaur touch goes `dying → gameover` with `gameOver` SFX; title “任务终止”, cause contains “翼龙”, final score rolls to 345, new-record tag shown and best 345; game-over screen keeps `audio.state === 'running'`, `level > 0.0005`, `step` changes after 700 ms; `Enter` restarts at 100; a second lower-scoring death shows no new record; Back to Hangar shows 345; after `reload()` difficulty, best score, card best and active state persist |
-| 11. Single-file build | Independence of `standalone.html` | No external stylesheet link or script `src`, inline CSS and JS present, fonts available; `Enter` starts `playing` at 100 with audio running |
-| 12. Exception check | No uncaught exceptions throughout | `pageErrors` is empty |
+| 11. Exception check | No uncaught exceptions throughout | `pageErrors` is empty |
 
-Most recent run (Windows 10, Node.js v26.15.1, headless Edge): **13 passed, 0 failed, about 48–56 seconds**.
+Most recent run (Windows 10, Node.js v26.15.1, headless Edge): **12 passed, 0 failed, about 44–52 seconds**.
 
 ### 10.3 Manual Verification Supplement
 
 Before delivery the following checks were also performed:
 
-- screenshot reviews at desktop 1440×900 / 1280×720 and phone portrait 390×844 / landscape 844×390 (menu, gameplay, pause, game over, standalone) confirming no horizontal overflow, visible touch buttons, and menu / HUD not blocking critical play areas;
+- screenshot reviews at desktop 1440×900 / 1280×720 and phone portrait 390×844 / landscape 844×390 (menu, gameplay, pause, game over) confirming no horizontal overflow, visible touch buttons, and menu / HUD not blocking critical play areas;
 - an auto-play bot on Easy / Medium / Hard for 14–22 s each, confirming Star Core frequency, wave and obstacle density rising with difficulty and score, with no console errors;
 - day / night and menu screenshots saved in `assets/screenshots/` and the root `shooting-game-page.png` for documentation and visual regression reference.
 

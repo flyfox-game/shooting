@@ -3,7 +3,6 @@
 // 产物：
 //   game.js          —— 合并 src/ 下的原生脚本为单个经典脚本（file:// 直接可运行）
 //   styles.css       —— 内嵌字体（base64），避免 file:// 下的字体跨域限制
-//   standalone.html  —— 将 HTML / CSS / JS 全部内联的单文件版本，可单独拷贝运行
 
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -23,7 +22,7 @@ const parts = jsFiles.map((f) => {
 });
 
 const banner = `/* ==========================================================================
-   逐光 · RIFT RUNNER — 单文件游戏脚本（经典脚本，无模块、无第三方依赖）
+   逐光 · RIFT RUNNER — 合并后的游戏脚本（经典脚本，无模块、无第三方依赖）
    纯原生 JavaScript + Canvas 2D 软件 3D 渲染 + Web Audio API 实时合成音频。
    本文件由 src/ 源码合并生成；修改源码后运行 node tools/build.mjs 重新生成。
    直接双击 index.html 即可离线运行，无需构建或联网。
@@ -48,22 +47,8 @@ for (const [token, file] of Object.entries(fontTokens)) {
 const cssBanner = '/* 逐光 · RIFT RUNNER — 由 src/styles.css 生成，字体内嵌为 base64 */\n';
 writeFileSync(path.join(root, 'styles.css'), cssBanner + css, 'utf8');
 
-// 单文件版本
-let html = readFileSync(path.join(root, 'index.html'), 'utf8').replace(/\r\n/g, '\n');
-html = html.replace(
-  '<link rel="stylesheet" href="styles.css">',
-  `<style>\n${css}\n  </style>`
-);
-html = html.replace(
-  '<script src="game.js"></script>',
-  `<script>\n${gameJs}\n  </script>`
-);
-html = html.replace('<title>逐光 · RIFT RUNNER — 裂谷 3D 射击跑酷</title>', '<title>逐光 · RIFT RUNNER — 裂谷 3D 射击跑酷（单文件离线版）</title>');
-writeFileSync(path.join(root, 'standalone.html'), html, 'utf8');
-
 const kb = (s) => (Buffer.byteLength(s, 'utf8') / 1024).toFixed(1) + ' KB';
 console.log('构建完成：');
 console.log('  game.js        ', kb(gameJs));
 console.log('  styles.css     ', kb(cssBanner + css));
-console.log('  standalone.html', kb(html));
 console.log('  脚本顺序       ', jsFiles.join(' → '));

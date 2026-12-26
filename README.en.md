@@ -7,7 +7,6 @@ A **3D rail-shooter runner** built with pure HTML + CSS + vanilla JavaScript: pi
 - **Play locally or online**: double-click `index.html` to open and play it directly on your computer, or visit <https://shooting.lucumt.info> for the online version.
 - **Repository**: <https://github.com/flyfox-game/shooting.git> (the GitHub icon at the top-right of the page opens it directly).
 - **Zero dependencies, no build step, no network**: no third-party libraries, no CDN, no npm packages. Every frame of 3D visuals and every sound is generated live with native Canvas 2D and the Web Audio API. No installation or network connection is required to play offline.
-- **Single-file build**: `standalone.html` inlines the HTML, CSS, script and fonts into one file that can be copied anywhere and opened directly.
 - Built on the same principles as the sibling `tank-war` project: classic scripts (`<script src>`, no ES Modules, which avoids `file://` CORS restrictions), Canvas 2D rendering, real-time Web Audio synthesis, and Node built-in tests that drive a local browser over the DevTools protocol.
 - For the design and system architecture, see [ARCHITECTURE.md](./ARCHITECTURE.md) ([简体中文](./ARCHITECTURE.zh-CN.md)).
 
@@ -35,9 +34,8 @@ A **3D rail-shooter runner** built with pure HTML + CSS + vanilla JavaScript: pi
 
 > **Two ways to play**: double-click `index.html` to open and play locally, or visit <https://shooting.lucumt.info> for the online version.
 
-1. Double-click **`index.html`** in your file manager (or drag it into a browser window) to open and play locally. Desktop Edge / Chrome is recommended; you can also go straight to the online version at <https://shooting.lucumt.info>.
-2. Or double-click **`standalone.html`** (single-file offline build — it does not depend on `game.js` / `styles.css` in the same folder).
-3. On the home screen, pick a difficulty with `←` `→` or the mouse, then press `Enter` or click **点火出发** ("Ignite & Launch").
+1. Double-click **`index.html`** in your file manager (or drag it into a browser window) to open and play locally (keep `styles.css` and `game.js` in the same folder). Desktop Edge / Chrome is recommended; you can also go straight to the online version at <https://shooting.lucumt.info>.
+2. On the home screen, pick a difficulty with `←` `→` or the mouse, then press `Enter` or click **点火出发** ("Ignite & Launch").
 
 - Playing the game requires **no** Node.js, npm, third-party packages or network connection, and no build command. `index.html` only references `styles.css` and `game.js` in the same folder; fonts are embedded in `styles.css` as base64, so there is no `file://` font CORS issue.
 - Because of browser autoplay policies, the page needs one click or key press before sound starts (clicking a difficulty card, toggling day/night or clicking **点火出发** all work). After that, background music and ambience run through the main menu, gameplay, pause and the game-over screen.
@@ -78,10 +76,10 @@ The pause and game-over screens provide buttons for "Resume", "Restart", "Back t
 | 12 | Background sound throughout | 112 BPM synth soundtrack + canyon wind + speed-dependent engine hum; once unlocked by the first interaction it runs through menu, gameplay, pause (ducked) and game over, and keeps advancing on the game-over screen |
 | 13 | Distinct, realistic cue sounds for hitting monsters / energy packs / obstacles | Three independent multi-layer Web Audio designs: flesh rip + screech, rising crystal bells + shimmering harmonics, sub-bass impact + metallic clang + debris (see [Audio Design](#audio-design)) |
 | Added | Monsters changed to dinosaurs, both walking and flying | Raptor (walking runner), T-Rex (walking heavy), Pterosaur (flying, flapping wings); HUD, copy, bestiary and tests updated together |
-| Added | `tank-war` style: open the HTML directly with no extra dependencies | Classic scripts + Canvas 2D + Web Audio; double-click `index.html` to play; `standalone.html` is a fully inlined single file; zero third-party runtime dependencies |
+| Added | `tank-war` style: open the HTML directly with no extra dependencies | Classic scripts + Canvas 2D + Web Audio; double-click `index.html` to play; zero third-party runtime dependencies and no duplicated single-file build artifact |
 | Added | More realistic dinosaurs and canyon road, less cartoon animation | Natural countershaded palettes, three-joint legs, segmented tails and two-piece wing membranes with wing bones; smooth lofted strata peaks, rounded boulders, gravel shoulders and patched / cracked / sand-drifted asphalt; neon strips, spawn rings and bounce scaling replaced by dust puffs and restrained joint motion |
 | Added | Mute-mode toggle key | `M` toggles mute for all sound on any screen; the top-right sound button carries an `M` badge, and the HUD hint bar, menu control strip and pause dialog all label `M 静音` |
-| Added | Rugged, steep peaks on both sides — some towering into the sky — without occupying the road | Mountain walls on each side now consist of two staggered, road-elongated rows (2 peaks per side per chunk) that overlap deeply with no gaps; heights are raised by half over the original ranges (front row 15–24.75, back row 24.75–36) and occasional 54–81 sky-piercing giants are added; all use smooth lofted silhouettes and every peak and roadside prop stays outside the road edge |
+| Added | Both sides turned into continuous canyon walls — some towering into the sky — without occupying the road | Instead of separate peaks, each side is now a seamless terraced canyon wall: three steep cliff tiers (with thin marker beds) and two pale horizontal rock ledges above a talus apron, finished with a cap rock and flat rim; wall height undulates between 15 and 55 along the road (base range: original ranges raised by half), and occasional 54–81 sky-piercing stone towers rise behind the wall; walls and roadside props stay outside the road edge |
 
 ## Gameplay Rules
 
@@ -148,19 +146,19 @@ The visual direction is **"natural desert canyon × restrained telemetry UI"**: 
 | Element | Day | Night |
 | --- | --- | --- |
 | Sky | Grey-blue zenith → warm apricot dust haze at the horizon, soft sun halo, faint warm clouds and layered distant mesa silhouettes | Deep indigo sky, sparse slowly twinkling stars, cold white ringed moon with craters, a dim horizon haze band |
-| Canyon and crystals | Both sides of the road form a continuous wall of steep peaks (mesas, buttes, spires and crags; lower in front, taller behind, elongated along the road and deeply overlapping): rounded strata bands of talus skirt → dark cliff → raised pale ledge → mid sandstone → pale cap rock, with occasional 54–81 sky-piercing giants; rounded boulders, shrubs, small cyan / ochre crystal clusters with a faint brightness breathing, and gravel shoulders along the roadside; the arch is built from a continuous lofted rock tube and cap rocks | Deep blue-violet rock with strata still readable, giant peak silhouettes rising into the night sky, low-emissive cyan / pink clusters, a few slow-drifting dust motes and fireflies |
+| Canyon and crystals | Both sides of the road are continuous, seamless terraced canyon walls (no longer separate peaks): above a talus apron sit three steep cliff tiers (each split into two slightly battered bands) and two pale horizontal rock ledges, topped by a cap rock and flat rim; strata bands run continuously along the cliff faces, wall height undulates between 15 and 55, the cliff foot presses close to the shoulder in places and recedes into alcoves elsewhere, and occasional 54–81 stone towers rise behind the wall into the sky; rounded boulders, shrubs, small cyan / ochre crystal clusters with a faint brightness breathing, and gravel shoulders along the roadside; the arch is built from a continuous lofted rock tube and cap rocks | Deep blue-violet rock with strata still readable, wall tops and stone towers rising into the night sky, low-emissive cyan / pink clusters, a few slow-drifting dust motes and fireflies |
 | Road | Grey-brown asphalt (segment tone shifts, old and new patches, hairline cracks, wheel-track wear, lane-centre dust), worn and chipped lane dashes and edge lines, sand drifted against the curbs and sand tongues, jointed concrete barrier curbs, a thin reflector strip, slim delineator posts and gravel shoulders | Cold grey-blue asphalt with the same surface detail; the curb reflector strip, post reflectors and road studs pick up low warm highlights |
 | Lumen Skiff | Bone-white hull, signal-orange trim, cyan canopy, orange-gold thrusters | Same silhouette turns blue-grey under cold light; canopy and thrusters turn ion cyan |
 | UI accent | Signal orange `#ff6b2c` | Ion cyan `#3ee6ff` |
 
 To reduce the cartoon feel, scenery and dinosaurs share one restrained treatment: the constant glow balls of chunky lamp posts, neon curb faces, the full-length glowing road edge line and spawn rings are gone; crystals, dust, reflectors and speed lines all run at lower brightness and gentler flicker; dinosaurs move only through low-amplitude, slow analytic joint motion.
 
-**Peak shape and road clearance**:
+**Canyon wall shape and road clearance**:
 
-- **Count and layout**: each canyon chunk places only 2 peaks per side (1 back row + 1 front row), staggered every 22 units along the road; mountains are elongated along the road (z radius ×1.9–2.0) while staying narrow and steep across it, so front and back rows, and adjacent chunks, overlap deeply (more than 12 units) into a continuous, tightly packed mountain wall with no gaps and no low peaks.
-- **Height**: based on the original ranges (far mesas 15–23, secondary mesas 8–14) and raised by half — back row 24.75–36, front row 15–24.75; with a 36% chance per side a slender giant of 54–81 rises further back as a spire or crag, its summit passing the far ridges and clouds into the sky.
-- **Shape and lines**: each peak picks one of four smooth lofted profiles — flat-topped mesa, lower butte, slender spire or pointed crag (9–11 segments near, 5–6 far, with 2–3 radial lobes and a slight lean); steep towers and strata bands are all continuous surfaces.
-- **Never on the road**: mountains are not yawed as a whole, so their long axis always follows the road; the front row sits at x = 26.2–28.0 so every vertex of every mountain, boulder, shrub and crystal stays outside the road edge (|x| = 13.8; measured minimum |x| ≈ 14.5). The natural arch only passes overhead and keeps clearance over the road surface.
+- **Seamless walls**: each canyon chunk builds one whole terraced wall per side (18 cross-section columns × 11 colour bands near, 8 columns far). Adjacent chunks share the same global distance parameter at their joint, so both walls continue strictly end to end with no seams, no separate peaks and no gaps. Wall height, cliff-foot position, talus width and tier proportions are all modulated along the road by smooth functions with periods 44 / 88 / 176 / 352: the cliff foot presses close to the shoulder in places (inner edge around x = 15.2) and recedes into alcoves elsewhere, while the rim rolls between 15 and 41 and rises to about 45–55 across two high-wall sections.
+- **Height and sky-piercing towers**: base wall height follows the original ranges raised by half, plus the high-wall sections; with a 36% chance per side a slender 54–81 stone tower (with an overhanging cap rock) rises behind the wall, its summit passing the far ridges and clouds into the sky.
+- **Cross-section and strata**: each column runs outwards from the road as talus apron → three steep cliff tiers (each split into two slightly battered bands with a darker marker bed) → two pale horizontal rock ledges 0.3 units thick → cap rock and flat rim. Colour bands continue horizontally along the whole wall (main wall tones + marker beds + pale ledges and cap rock, with different strata on the left and right sides); columns sit every 2.6 units near and 6.3 units far, keeping lines smooth and flowing.
+- **Never on the road**: the innermost cliff-foot vertex always stays at x ≥ 15.2, outside the road edge (|x| = 13.8); including boulders, shrubs and crystals, the measured minimum |x| in non-arch chunks is ≈ 14.4. The natural arch only passes overhead and keeps clearance over the road surface.
 
 Interface details:
 
@@ -212,9 +210,9 @@ The project uses **no Three.js or any other 3D library**; instead it implements 
 - **Additive glow pass**: directional halos, thruster flames, muzzle flashes, tracers, shockwave rings, the energy wireframe, crystal and beacon glows are drawn in the same depth-sorted additive pass; radial glows use quantized-color cached 64×64 textures via `drawImage` to avoid creating gradients every frame.
 - **Direct-draw layers**: sky (gradient, sun/moon with ring, stars, clouds, procedural mesa silhouettes, horizon haze) → ground (gravel shoulder, outer slope, canyon floor, dune highlights / dry washes, shoulder pebbles) → road (asphalt segment tones, patches, wheel-track wear, cracked polylines, worn and chipped lane dashes and edge lines, drifted sand and sand tongues, concrete curb slabs / joints / thin reflector strip, slim delineator posts) → shadow decals → sorted solid pass → additive pass. Fine road details fade out with distance (LOD) and only the base surface, markings and curbs are drawn far away.
 - **Smooth geometry primitives**: alongside prisms, pyramids, octahedra and icosahedra, three lofting primitives are available — `primLoft` (a surface of revolution from elliptical rings along Y, supporting poles, radial lobes via `radialFn` and per-face colouring via `colorFn`), `primSpine` (an elliptical-section tube lofted along a 3D polyline for curved necks, tails, limbs, beaks and the arch tube, with end caps only where visible) and `primEllipsoid` (a latitudinal lofted ellipsoid for eyes, boulders and foot pads).
-- **World loop**: 22 road tiles + 8 canyon chunks (44 units each) recycle over a 352-unit span; geometry is generated once at startup with deterministic seeds. Each canyon chunk places 2 smooth lofted peaks per side (back row H 24.75–36, front row H 15–24.75, staggered by 22 units and elongated to overlap; a 36% chance of an extra 54–81 giant), plus 1 main boulder + 2 small stones, 2 shrubs, crystal clusters (72% chance), dune and wash decals and 5 shoulder pebbles; every fourth chunk adds a rock arch built from a 20-point continuous lofted tube (12 points in the far mesh) and 5 lofted cap rocks. Every chunk builds both a detailed near mesh and a lightweight far mesh (near 522–933 faces, far 164–320, averaging 661 / 216): once a chunk centre is more than 74 units from the camera the far mesh is used, and chunks beyond 82% of the fog distance are skipped entirely.
+- **World loop**: 22 road tiles + 8 canyon chunks (44 units each) recycle over a 352-unit span; geometry is generated once at startup with deterministic seeds. Each canyon chunk builds a seamless terraced canyon wall along both sides of the road (18 columns × 11 colour bands near, 8 columns far, wall height undulating between 15 and 55; a 36% chance of an extra 54–81 slender stone tower behind the wall), plus 1 main boulder + 2 small stones, 2 shrubs, crystal clusters (72% chance), dune and wash decals and 5 shoulder pebbles; every fourth chunk adds a rock arch built from a 20-point continuous lofted tube (12 points in the far mesh) and 5 lofted cap rocks. Every chunk builds both a detailed near mesh and a lightweight far mesh (near 570–1,005 faces, far 192–407, averaging 798 / 317): once a chunk centre is more than 70 units from the camera the far mesh is used, and chunks beyond 82% of the fog distance are skipped entirely.
 - **Dinosaur and energy animation**: the Raptor and T-Rex each consist of 8 moving parts (a lofted jaw, a segmented tail, and lofted hip / knee / ankle tubes for both legs); the leg solver drives knee and ankle angles from a foot-plant target and lifts the foot with the gait. The Pterosaur has 4 moving wing panels (inner + outer per side, with deep curved trailing edges fitted by polylines and rounded wing bones) that flex slowly and bank into turns. Torso, neck, skull and snout and tail are continuous `primSpine` lofts; countershading is applied per band by `colorFn` from the cross-section direction. All joints are evaluated analytically over time (face counts: Raptor 547, Pterosaur 355, T-Rex 624); energy packs use multi-axis rotation matrices and sampled 3D rings.
-- **Performance**: with near/far chunk LOD and far-chunk culling, a cruising road scene draws roughly 700–950 visible faces and runs at about 45–59 FPS in headless Edge (software rasteriser, 1440×900); an extreme Hard wave with 16 dinosaurs on screen peaks around 3,200 faces at about 30 FPS (faster on desktop browsers with GPU-accelerated Canvas). On high-DPI screens the render scale is capped (≤1.5, or ≤1.25 on screens wider than 1600 px).
+- **Performance**: with near/far chunk LOD and far-chunk culling, a cruising road scene draws roughly 1,100–1,500 visible faces and runs at about 43–55 FPS in headless Edge (software rasteriser, 1440×900; measured drawMs ≈ 10–13 ms); an extreme Hard wave with 16 dinosaurs on screen runs at about 30 FPS (faster on desktop browsers with GPU-accelerated Canvas). On high-DPI screens the render scale is capped (≤1.5, or ≤1.25 on screens wider than 1600 px).
 
 ## File Structure and Architecture
 
@@ -222,8 +220,7 @@ The project uses **no Three.js or any other 3D library**; instead it implements 
 shooting/
 ├── index.html                 # Game page; double-click to play
 ├── styles.css                 # Build output: complete stylesheet with embedded fonts
-├── game.js                    # Build output: merged single classic script (no modules, no deps)
-├── standalone.html            # Build output: fully inlined single-file version
+├── game.js                    # Build output: merged classic script (no modules, no deps)
 ├── CNAME                      # GitHub Pages custom domain (shooting.lucumt.info)
 ├── README.md                  # Chinese README
 ├── README.en.md               # English README (this file)
@@ -238,14 +235,14 @@ shooting/
 │   ├── 10-audio.js            # Web Audio synth, adaptive soundtrack, ambience and all SFX
 │   ├── 20-render.js           # Math, basic and smooth lofted primitives, software 3D renderer
 │   ├── 30-models.js           # Palette builder, smooth lofted dinosaurs, player/energy/obstacle models, submit helpers
-│   ├── 40-world.js            # Sky, smooth lofted peaks and arch (near/far LOD), road, shoulders, dust, speed lines, glows
+│   ├── 40-world.js            # Sky, seamless terraced canyon walls and arch (near/far LOD), road, shoulders, dust, speed lines, glows
 │   ├── 50-effects.js          # Particle pools, shockwave rings, 3D debris, combined FX
 │   ├── 60-game.js             # State machine, spawners, collisions, scoring, camera, render submit
 │   ├── 70-ui.js               # DOM/HUD sync, keyboard/mouse/touch input, UI callbacks
 │   ├── 80-main.js             # Bootstrap, main loop, resize, debug interface window.__RIFT__
 │   └── styles.css             # Stylesheet source (with font URL placeholders)
 ├── tools/
-│   └── build.mjs              # Zero-dependency build: src → game.js / styles.css / standalone.html
+│   └── build.mjs              # Zero-dependency build: src → game.js / styles.css
 └── tests/
     └── game.test.mjs          # Zero-dependency E2E tests (Node built-ins + Edge/Chrome DevTools Protocol)
 ```
@@ -256,7 +253,7 @@ shooting/
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for the layered view, data flow, module interfaces, formulas, rendering and audio pipelines, and test design in depth.
 
-**Source concatenation**: `node tools/build.mjs` uses only Node built-in modules, wraps the numbered sources from `00-…` to `80-…` in a single IIFE to produce `game.js`, replaces font placeholders with `data:font/woff2;base64,…` to produce `styles.css`, and emits `standalone.html`. This script is never needed at runtime.
+**Source concatenation**: `node tools/build.mjs` uses only Node built-in modules, wraps the numbered sources from `00-…` to `80-…` in a single IIFE to produce `game.js`, replaces font placeholders with `data:font/woff2;base64,…` to produce `styles.css`. This script is never needed at runtime.
 
 **Debug interface**: in the console, `window.__RIFT__` exposes `game / renderer / world / effects / audio / ui / logic`, plus helpers such as `getState()`, `spawnMonster(type, x, z, speed)`, `spawnEnergy(x, z)`, `spawnObstacle(lane, z, type)`, `setScore(v)`, `clearField()`, `freezeSpawns(on)` and `setNoDamage(on)`.
 
@@ -280,8 +277,7 @@ The tests launch a headless browser through the DevTools protocol and open `file
 8. Actual spawn counts, dinosaur speeds and threat levels compared between low and high score over the same time window;
 9. Pause/resume (keyboard and buttons), frozen time, `M` key and button mute, plus the `M 静音` labels in the HUD, main menu and pause dialog and the `M` badge on the sound button;
 10. Dinosaur contact ending the run, result data, new records, background music continuing, `Enter` restart, and best score/preferences persisting across reloads;
-11. `standalone.html` running independently;
-12. No uncaught runtime exceptions throughout.
+11. No uncaught runtime exceptions throughout.
 
 ## Local Data and How to Clear It
 

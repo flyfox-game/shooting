@@ -11,72 +11,191 @@ function hash2(a, b) {
   return hash01(a * 17.13 + b * 57.31 + 3.7);
 }
 
-/** 平滑放样山峰：三种形态（平顶方山 mesa / 细高石塔 spire / 尖锐岩峰 crag），高度与体量各异，轮廓圆滑而崎岖 */
-function addMountain(b, x, z, R, H, rng, style, segs, far, zs = 1) {
-  const dark = rng() < 0.5 ? 'cliffDark' : 'cliffNear';
-  const mid = rng() < 0.55 ? 'cliffMid' : 'cliffNear';
-  const pale = rng() < 0.7 ? 'cliffPale' : 'cliffFar';
-  const top = rng() < 0.6 ? 'cliffPale' : 'cliffFar';
-  // 每个轮廓元素为 [高度比例, 半径比例, 该环起始色带的颜色]
-  const MESA_N = [
-    [0.000, 1.46, 'talus'], [0.090, 1.26, 'talus'], [0.185, 1.04, dark], [0.285, 0.99, pale],
-    [0.300, 0.89, mid], [0.455, 0.83, pale], [0.475, 0.74, mid], [0.640, 0.69, dark],
-    [0.790, 0.60, pale], [1.000, 0.36, pale],
-  ];
-  const MESA_F = [
-    [0.000, 1.46, 'talus'], [0.190, 1.12, dark], [0.300, 0.92, pale], [0.360, 0.87, mid],
-    [0.620, 0.72, pale], [0.720, 0.64, dark], [0.900, 0.55, pale], [1.000, 0.36, pale],
-  ];
-  // 较矮的方山 / 岩丘：层数更少
-  const BUTTE_N = [
-    [0.000, 1.48, 'talus'], [0.100, 1.22, 'talus'], [0.210, 1.02, dark], [0.360, 0.95, pale],
-    [0.405, 0.86, mid], [0.640, 0.78, pale], [0.685, 0.68, mid], [0.880, 0.55, pale], [1.000, 0.34, pale],
-  ];
-  const BUTTE_F = [
-    [0.000, 1.48, 'talus'], [0.150, 1.16, dark], [0.360, 0.94, pale], [0.660, 0.72, mid],
-    [0.880, 0.54, pale], [1.000, 0.34, pale],
-  ];
-  // 细高石塔：坡积裙 → 收分的塔身 → 小顶盖（顶部收拢成圆顶）
-  const SPIRE_N = [
-    [0.000, 1.56, 'talus'], [0.100, 1.26, 'talus'], [0.250, 0.88, dark], [0.400, 0.76, mid],
-    [0.445, 0.68, pale], [0.620, 0.62, mid], [0.820, 0.50, dark], [0.940, 0.36, pale], [1.000, 0.15, pale],
-  ];
-  const SPIRE_F = [
-    [0.000, 1.56, 'talus'], [0.140, 1.12, dark], [0.400, 0.78, mid], [0.680, 0.56, pale],
-    [0.900, 0.34, pale], [1.000, 0.15, pale],
-  ];
-  // 尖锐岩峰：节理明显的锥形山峰，顶部收成尖峰
-  const CRAG_N = [
-    [0.000, 1.58, 'talus'], [0.120, 1.20, 'talus'], [0.270, 0.96, dark], [0.360, 0.86, pale],
-    [0.530, 0.72, mid], [0.720, 0.50, pale], [0.890, 0.26, dark], [1.000, 0, pale],
-  ];
-  const CRAG_F = [
-    [0.000, 1.58, 'talus'], [0.160, 1.16, dark], [0.360, 0.86, pale], [0.600, 0.58, mid],
-    [0.840, 0.28, pale], [1.000, 0, pale],
-  ];
-  let prof;
-  if (style === 'spire') prof = far ? SPIRE_F : SPIRE_N;
-  else if (style === 'crag') prof = far ? CRAG_F : CRAG_N;
-  else if (style === 'butte') prof = far ? BUTTE_F : BUTTE_N;
-  else prof = far ? MESA_F : MESA_N;
+let _canyonPhases = null;
 
+/** 两侧峡谷岩壁的周期性调制相位（周期 352，与区块循环跨度一致，使相邻区块的岩壁在接缝处完全连续） */
+function getCanyonPhases() {
+  if (_canyonPhases) return _canyonPhases;
+  const out = {};
+  for (const side of [-1, 1]) {
+    const r = mulberry32(4817 + (side > 0 ? 911 : 0));
+    const p = {};
+    for (let i = 0; i < 28; i++) p[i] = r() * TAU;
+    // 两段“高墙”区段（圆滑凸起，峰值加高约 8–16）让部分岩壁明显高出周围
+    p.m1 = 74 + side * 53 + r() * 26;
+    p.m2 = 236 + side * 61 + r() * 24;
+    p.mw1 = 10.5 + r() * 4.5;
+    p.mw2 = 9 + r() * 4;
+    p.mh1 = 10 + r() * 6;
+    p.mh2 = 8 + r() * 5.5;
+    out[side] = p;
+  }
+  _canyonPhases = out;
+  return out;
+}
+
+/** 周期为 352 的圆滑凸起，用于在指定里程处抬升崖顶 */
+function wrapBump(g, center, width) {
+  let d = (g - center) % 352;
+  if (d > 176) d -= 352;
+  if (d < -176) d += 352;
+  return Math.exp(-(d * d) / (width * width));
+}
+
+/**
+ * 连续峡谷岩壁：沿道路方向无缝延展的阶地崖壁带（近景约每 2.6 单位一列截面，远景约每 6.3 单位一列）。
+ * 每列截面自路边向外依次为：坡积裙 → 三层陡直崖壁（上下两段微收分、夹薄标志层）→ 两级浅色水平岩棚 → 崖顶盖岩与平顶台地。
+ * 崖高、崖脚位置、坡积裙宽度与各层比例都随全局里程 g 以 44 / 88 / 176 / 352 周期平滑起伏；
+ * 相邻区块在接缝处使用同一个 g，因此两侧岩壁首尾严格连续、没有拼接缝，也不存在彼此分离的“孤峰”。
+ */
+function addCanyonWall(b, side, idx, cols) {
+  const P = getCanyonPhases()[side];
+  const C = side > 0
+    ? { lowA: 'cliffNear', lowB: 'cliffDark', midA: 'cliffMid', midB: 'cliffNear', hiA: 'cliffMid', hiB: 'cliffPale' }
+    : { lowA: 'cliffMid', lowB: 'cliffNear', midA: 'cliffMid', midB: 'cliffDark', hiA: 'cliffNear', hiB: 'cliffPale' };
+  const NP = 12;
+  const zs = [];
+  const prof = [];
+  for (let j = 0; j < cols; j++) {
+    const z = -22 + (j * 44) / (cols - 1);
+    const g = idx * 44 + z;
+    const w = (k, n) => Math.sin((TAU * k * g) / 352 + P[n]);
+    // 崖顶高度：基准约 27，沿路在 15–40 之间起伏，并在两处高墙区段升至约 45–55
+    const H = 28.4 + 4.8 * w(4, 0) + 2.8 * w(8, 1) + 1.6 * w(12, 2) + 2.0 * w(2, 3) + 1.0 * w(16, 4) + 0.45 * w(24, 20)
+      + P.mh1 * wrapBump(g, P.m1, P.mw1) + P.mh2 * wrapBump(g, P.m2, P.mw2);
+    // 崖脚位置（坡积裙顶、崖壁底）与坡积裙宽度：最内侧顶点始终在 x ≥ 15.2，不进入路缘（13.8）
+    const Fx = 23.5 + 1.5 * w(4, 5) + 0.7 * w(8, 6) + 0.3 * w(12, 7) + 0.2 * w(24, 8) + 0.12 * w(16, 9);
+    const Wt = 4.3 + 0.8 * w(4, 10) + 0.4 * w(8, 11) + 0.14 * w(24, 12);
+    const yT = 0.19 * H + 0.5;                 // 坡积裙顶高度
+    const Hc = H - 0.7 - yT;                   // 三层崖壁总高
+    const a1 = 0.33 + 0.05 * w(8, 13);
+    const a2 = 0.30 + 0.05 * w(4, 14);
+    const h1 = Hc * a1, h2 = Hc * a2, h3 = Hc * (1 - a1 - a2);
+    const b1 = 0.95 + 0.28 * w(4, 15);
+    const b2 = 0.85 + 0.28 * w(8, 16);
+    const b3 = 0.9 + 0.3 * w(4, 17);
+    const l1 = 0.78 + 0.32 * w(8, 18);
+    const l2 = 0.66 + 0.28 * w(4, 19);
+    const x0 = Fx - Wt;
+    const x2 = Fx, y2 = yT;
+    const x3 = x2 + b1 * 0.55, y3 = y2 + h1 * 0.57;
+    const x4 = x2 + b1, y4 = y2 + h1;
+    const x5 = x4 + l1, y5 = y4 + 0.3;
+    const x6 = x5 + b2 * 0.55, y6 = y5 + h2 * 0.57;
+    const x7 = x5 + b2, y7 = y5 + h2;
+    const x8 = x7 + l2, y8 = y7 + 0.3;
+    const x9 = x8 + b3 * 0.55, y9 = y8 + h3 * 0.58;
+    const x10 = x8 + b3, y10 = y8 + h3;
+    const x12 = x10 + 0.55, y12 = y10 + 0.5;
+    const x13 = x12 + 3.4, y13 = y12 + 0.3;
+    zs.push(z);
+    prof.push([
+      [x0, -1.0], [x2, y2], [x3, y3], [x4, y4], [x5, y5],
+      [x6, y6], [x7, y7], [x8, y8], [x9, y9], [x10, y10], [x12, y12], [x13, y13],
+    ]);
+  }
+  // 逐带配色（相邻列一致，沿整条峡谷形成连续的水平地层）
+  const bandC = ['talus', C.lowA, C.lowB, 'cliffPale', C.midA, C.midB, 'cliffPale', C.hiA, C.hiB, 'cliffPale', 'cliffFar'];
+  const verts = [];
+  for (let j = 0; j < cols; j++) for (let i = 0; i < NP; i++) verts.push(side * prof[j][i][0], prof[j][i][1], zs[j]);
+  const faces = [];
+  for (let j = 0; j < cols - 1; j++) {
+    const zm = (zs[j] + zs[j + 1]) * 0.5;
+    for (let i = 0; i < NP - 1; i++) {
+      const a = j * NP + i, bq = (j + 1) * NP + i, c = (j + 1) * NP + i + 1, d = j * NP + i + 1;
+      const xMax = Math.max(prof[j][i][0], prof[j + 1][i][0], prof[j][i + 1][0], prof[j + 1][i + 1][0]);
+      const f = { v: [a, bq, c, d], c: bandC[i] };
+      orientFaceToward(verts, f, side * (xMax + 2.4), (prof[j][i][1] + prof[j + 1][i][1] + prof[j][i + 1][1] + prof[j + 1][i + 1][1]) * 0.25 - 0.9, zm);
+      faces.push(f);
+    }
+  }
+  b.add({ verts, faces });
+}
+
+/**
+ * 巨型石塔（擎天巨峰）：在连续峡谷岩壁之后竖起的阶地放样石塔，陡直崖壁 + 水平岩棚 + 外挑盖岩，
+ * 用于营造“有些山特别高、直入云霄”的远景层次；style 通常为 'spire'（细高石塔）。
+ */
+function addMountain(b, x, z, R, H, rng, style, segs, far, zs = 1) {
+  rng(); // 保留一次随机消耗以保持与旧版布局一致
+  const wallA = rng() < 0.55 ? 'cliffMid' : 'cliffNear';
+  const wallB = wallA === 'cliffMid' ? 'cliffNear' : 'cliffMid';
+  const accent = rng() < 0.65 ? 'cliffDark' : wallB;
+  const pale = rng() < 0.7 ? 'cliffPale' : 'cliffFar';
+  const top = rng() < 0.55 ? 'cliffPale' : 'cliffFar';
+
+  const isSpire = style === 'spire';
+  const isMesa = style === 'mesa';
+  const nTiers = isMesa ? (rng() < 0.55 ? 2 : 3) : (isSpire ? 3 + (rng() < 0.45 ? 1 : 0) : 3);
+  const topR = isMesa ? 0.62 + rng() * 0.12 : (isSpire ? 0.22 + rng() * 0.09 : 0.42 + rng() * 0.1);
+  const talusT = isSpire ? 0.085 + rng() * 0.035 : 0.14 + rng() * 0.05;
+  const minDt = 0.32 / H;
+
+  // 轮廓分段：[高度比例, 段末半径比例, 该段颜色]；半径以崖脚 1.0R 为基准
+  const bands = [];
+  const add = (dt, r1, c) => bands.push([Math.max(dt, minDt), r1, c]);
+  let r = 1.46;
+
+  // 1) 坡积裙：两段放缓的碎石坡，自 1.46R 收到崖脚 1.0R
+  add(talusT * 0.48, 1.27, 'talus');
+  add(talusT * 0.52, 1.0, 'talus');
+  const talusDt = bands.reduce((a, bd) => a + bd[0], 0);
+  r = 1.0;
+
+  // 2) 崖壁与岩棚：每层先是一段近垂直崖壁（上下两段微收分），再向内收出一道水平岩棚
+  const ledgeStep = isSpire ? 0.055 + rng() * 0.025 : 0.07 + rng() * 0.035;
+  const nLedges = nTiers - 1;
+  const wallDropTotal = Math.max(0.12, 1 - topR - nLedges * ledgeStep - 0.04);
+  const ledgeT = 0.42 / H;
+  const capT = (isMesa ? 0.8 : 0.6) / H;
+  // 崖壁高度自下而上递减：底层最厚实，顶层略矮
+  const hw = [];
+  let hwSum = 0;
+  for (let i = 0; i < nTiers; i++) { const w = Math.pow(0.8, i); hw.push(w); hwSum += w; }
+  const wallZoneT = 1 - talusDt - (nLedges + 2) * ledgeT - capT - (isSpire ? 0.3 / H : 0);
+  for (let i = 0; i < nTiers; i++) {
+    const wallDrop = wallDropTotal / nTiers;
+    const h = wallZoneT * hw[i] / hwSum;
+    // 石塔顶层在崖壁前外挑出盖岩，形成背光的盖岩底面
+    if (isSpire && i === nTiers - 1) {
+      r += 0.05 + rng() * 0.045;
+      add(0.3 / H, r, accent);
+    }
+    const upperC = (i === 0 || i === nTiers - 1) ? wallA : accent;
+    const lowerC = i % 2 === 0 ? wallB : wallA;
+    const rEnd = r - wallDrop;
+    add(h * 0.56, r - wallDrop * 0.52, upperC);
+    add(h * 0.44, rEnd, lowerC);
+    r = rEnd;
+    if (i < nLedges) {
+      r -= ledgeStep;
+      add(ledgeT, r, pale);
+    }
+  }
+  // 3) 顶部岩棚、倒角与平顶
+  r = Math.max(0.12, r - 0.035);
+  add(ledgeT, r, pale);
+  add(capT, r * 0.86, pale);
+
+  const totalT = bands.reduce((a, bd) => a + bd[0], 0);
   const ph0 = rng() * TAU, ph1 = rng() * TAU, ph2 = rng() * TAU;
-  const leanK = style === 'mesa' || style === 'butte' ? 0.22 : 0.3;
-  const leanX = (rng() - 0.5) * R * leanK, leanZ = (rng() - 0.5) * R * leanK;
-  const rings = prof.map(([t, rr, c]) => ({
-    y: t * H,
-    rx: R * rr,
-    rz: rr === 0 ? 0 : R * rr * zs * (0.9 + 0.1 * Math.sin(ph1 + t * 2.2)),
-    ox: leanX * t + Math.sin(ph0 + t * 3.1) * R * 0.06,
-    oz: leanZ * t + Math.cos(ph1 + t * 2.6) * R * 0.06,
-    c,
-  }));
-  const rug = style === 'mesa' || style === 'butte' ? 1 : 1.5;
+  const leanX = (rng() - 0.5) * R * 0.1, leanZ = (rng() - 0.5) * R * 0.08;
+  const rings = [];
+  let tt = 0, rr = 1.46;
+  for (let k = 0; k < bands.length; k++) {
+    const bd = bands[k];
+    const f = tt / totalT;
+    rings.push({ y: f * H, rx: R * rr, rz: R * rr * zs, ox: leanX * f, oz: leanZ * f, c: bd[2] });
+    tt += bd[0];
+    rr = bd[1];
+  }
+  rings.push({ y: H, rx: R * rr, rz: R * rr * zs, ox: leanX, oz: leanZ, c: pale });
+  // 轻微的岩壁起伏（扶壁与侵蚀凹槽），保持崖面基本平直、转角清晰
+  const rug = isSpire ? 1.25 : 1;
   const radialFn = (k, i, sg) => {
     const a = (i / sg) * TAU;
-    return 1 + rug * (0.055 * Math.sin(a * 2 + ph0 + k * 0.38) + 0.036 * Math.sin(a * 3 + ph1 - k * 0.27) + 0.02 * Math.sin(a * 5 + ph2 + k * 0.5));
+    return 1 + rug * (0.032 * Math.sin(a * 2 + ph0 + k * 0.16) + 0.02 * Math.sin(a * 3 + ph1 - k * 0.12) + 0.012 * Math.sin(a * 5 + ph2 + k * 0.2));
   };
-  rng(); // 保留一次随机消耗，山体不做整体偏航，保证拉长后的长轴始终沿道路方向、不会横向侵入路面
   b.add(primLoft(rings, segs, pale, { radialFn, topColor: top, bottom: false }), makeT(x, -0.8, z, 0, 0, 0));
 }
 
@@ -152,38 +271,19 @@ function buildSceneryChunk(idx) {
   const subRng = (salt) => mulberry32((9109 + idx * 7717 + (++sub) * 7919 + salt * 104729) | 0);
 
   for (const side of [-1, 1]) {
-    // 道路两侧的连续山峰带：再次减半为前后两排各 1 座（每侧每块仅 2 座），沿 z 向以 22 单位等距交错排布，
-    // 山体沿道路方向大幅拉长（z 半径 ×1.9–2.0）而横向保持窄陡，前后排山体深度交叠（重叠 12 单位以上）、与相邻区块首尾相接，不在路侧留下空隙；
-    // 高度在初版方案区间基础上整体提高一半（前排 15–24.75，后排 24.75–36），不设低矮小峰；
-    // 轮廓采用圆滑放样 + 高陡的塔身比例（高宽比 2.4–5），形态在方山 / 岩丘 / 尖峰 / 石塔之间随机
-    {
-      const rows = [
-        { xb: 31, xj: 5.5, rb: 6.6, rj: 1.4, zs: 1.9, hb: 24.75, hj: 11.25, zPhase: 0.5, zj: 0.7, styles: ['mesa', 'crag', 'spire', 'mesa'], segN: 11, segF: 6 },
-        { xb: 26.2, xj: 1.8, rb: 5.4, rj: 1.0, zs: 2.0, hb: 15, hj: 9.75, zPhase: 0.0, zj: 0.7, styles: ['butte', 'crag', 'spire', 'butte'], segN: 9, segF: 5 },
-      ];
-      for (let r = 0; r < rows.length; r++) {
-        const row = rows[r];
-        const sx = side * (row.xb + rng() * row.xj);
-        const sz = -22 + row.zPhase * 44 + (rng() - 0.5) * 2 * row.zj;
-        const R = row.rb + rng() * row.rj;
-        const H = row.hb + rng() * row.hj;
-        const style = row.styles[Math.floor(rng() * row.styles.length)];
-        const salt = r + 1 + side * 17 + (idx & 3) * 5;
-        addMountain(near, sx, sz, R, H, subRng(salt), style, row.segN, false, row.zs);
-        addMountain(far, sx, sz, R, H, subRng(salt), style, row.segF, true, row.zs);
-      }
-      // 少数“直入云霄”的擎天巨峰：立在后排之后，高 54–81，细高陡峭，
-      // 峰顶越过远山与云层直抵天际，与周围 15–36 的群峰形成强烈落差
-      if (rng() < 0.36) {
-        const gx = side * (42 + rng() * 9);
-        const gz = (rng() - 0.5) * 28;
-        const gR = 5.6 + rng() * 2.4;
-        const gH = 54 + rng() * 27;
-        const gStyle = rng() < 0.72 ? 'spire' : 'crag';
-        const salt = 91 + side * 7 + (idx & 3);
-        addMountain(near, gx, gz, gR, gH, subRng(salt), gStyle, 11, false);
-        addMountain(far, gx, gz, gR, gH, subRng(salt), gStyle, 6, true);
-      }
+    // 道路两侧：连续无缝的阶地峡谷岩壁（近景每 2 单位一列、远景每 4 单位一列，左右两侧地形与地层不同）
+    addCanyonWall(near, side, idx, 18);
+    addCanyonWall(far, side, idx, 8);
+    // 少数“直入云霄”的擎天石塔：立在峡谷岩壁之后，高 54–81，细高陡峭，
+    // 峰顶越过远山与云层直抵天际，与 15–55 的连续崖壁形成强烈落差
+    if (rng() < 0.36) {
+      const gx = side * (43 + rng() * 9);
+      const gz = (rng() - 0.5) * 28;
+      const gR = 5.6 + rng() * 2.4;
+      const gH = 54 + rng() * 27;
+      const salt = 91 + side * 7 + (idx & 3);
+      addMountain(near, gx, gz, gR, gH, subRng(salt), 'spire', 10, false);
+      addMountain(far, gx, gz, gR, gH, subRng(salt), 'spire', 6, true);
     }
 
     // 路肩与坡脚巨石：一块较大的圆润放样岩体 + 两块较小的碎石（远景仅保留主石）
@@ -910,7 +1010,7 @@ class World {
       if (ch.z + 24 < camZ) continue;
       if (ch.z - 20 > camZ + raw.fogFar * 0.82) continue;
       // 距离 LOD：近处使用高精度放样网格，远处切换为低精度轮廓
-      const farLod = ch.z - camZ > 74;
+      const farLod = ch.z - camZ > 70;
       renderer.submitMesh(farLod ? ch.meshFar : ch.mesh, makeTranslate(0, 0, ch.z));
       for (const g of ch.glows) {
         const wz = ch.z + g.z;

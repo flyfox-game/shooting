@@ -1,3 +1,6 @@
+> [!IMPORTANT]
+> **本仓库的代码与文档均由 DeepSeek <img src="./deepseek.svg" alt="DeepSeek logo" width="20" height="20" align="absmiddle" /> 生成。**
+
 # 逐光 · RIFT RUNNER
 
 简体中文 | [English](./README.en.md)
@@ -227,6 +230,7 @@ shooting/
 ├── ARCHITECTURE.zh-CN.md      # 中文架构设计文档
 ├── ARCHITECTURE.md            # Architecture Design Document (English)
 ├── shooting-game-page.png     # 游戏主界面截图
+├── deepseek.svg               # README 顶部声明中展示的 DeepSeek 图标
 ├── assets/
 │   ├── fonts/                 # 得意黑（完整 + 子集）与 Barlow Condensed 字体源文件及许可说明
 │   └── screenshots/           # 昼夜模式预览截图

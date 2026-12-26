@@ -785,6 +785,7 @@ The script imports only `node:fs`, `node:path` and `node:url` and depends on no 
 
 - No external resource is ever loaded automatically: the page only requests `styles.css` and `game.js` from the same folder (fonts and icons are fully inlined). The only external hyperlink in `index.html` is the GitHub icon pointing to `https://github.com/flyfox-game/shooting.git`; it opens the repository in a new tab only when clicked and takes no part in initialisation. The favicon data URI also contains the XML namespace string `http://www.w3.org/2000/svg`, which triggers no request.
 - The runtime folder contains no `node_modules`, `package.json` or build cache; only `tools/build.mjs` and `tests/game.test.mjs` are executed by Node.js during development and verification.
+- `deepseek.svg` in the repository root is only used by the DeepSeek generation notice at the top of the README, and `shooting-game-page.png` plus `assets/screenshots/` are only used for documentation; the game page never loads them.
 
 ---
 

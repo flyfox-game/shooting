@@ -779,6 +779,7 @@ mesh = {
 
 - 运行时不会自动加载任何外部资源：页面仅请求同目录的 `styles.css` 与 `game.js`（字体与图标全部内联）。`index.html` 中唯一的外部超链接是右上角 GitHub 图标指向的 `https://github.com/flyfox-game/shooting.git`，仅在用户点击时于新标签页打开仓库，不参与页面初始化；另有 favicon Data URI 内的 XML 命名空间字符串 `http://www.w3.org/2000/svg`，不会发起请求。
 - 运行时目录不存在 `node_modules`、`package.json` 或构建缓存；仅 `tools/build.mjs` 与 `tests/game.test.mjs` 在开发/验收时由 Node.js 直接执行。
+- 仓库根目录的 `deepseek.svg` 仅用于 README 顶部的 DeepSeek 生成声明，`shooting-game-page.png` 与 `assets/screenshots/` 仅用于文档展示，均不会被游戏页面加载。
 
 ---
 

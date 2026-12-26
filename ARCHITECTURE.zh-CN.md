@@ -140,8 +140,9 @@ Game.render(dt)
 | 40 | `src/40-world.js` | 710 | `buildSceneryChunk`、`World` | 依赖 config、models（调色板）与 renderer。天空、远山、地面、路面、峡谷区块、浮尘、速度线与路缘发光 |
 | 50 | `src/50-effects.js` | 341 | `Effects` | 依赖 models（碎片网格缓存）与 renderer 发光接口。对象池粒子、冲击波环、3D 碎片与组合特效 |
 | 60 | `src/60-game.js` | 886 | `Game`、`loadBests` / `savePrefs` 等 | 依赖全部上述模块与 audio。状态机、输入采样、生成、碰撞、计分、镜头与渲染提交 |
-| 70 | `src/70-ui.js` | 753 | `UI`、`KEY_ACTIONS` | 依赖 DOM 与 Game/Audio 的回调接口。键盘 / 鼠标 / 触屏输入、HUD 同步、菜单与弹层 |
-| 80 | `src/80-main.js` | 157 | 启动 IIFE、`window.__RIFT__` | 组装对象、主循环、尺寸适配、减少动态效果偏好与调试接口 |
+| 65 | `src/65-share.js` | 365 | `SITE_URL`、`SHARE_CARD`、`buildShareText`、`renderShareCard` | 依赖 config 的 `DIFFICULTIES`、构建作用域中的 `TAU` 与 Canvas 2D。战绩文案拼装、日期 / 文件名时间戳工具与 1080×1440 战报海报绘制 |
+| 70 | `src/70-ui.js` | 1,244 | `UI`、`KEY_ACTIONS` | 依赖 DOM、Game/Audio 的回调接口与 `65-share`。键盘 / 鼠标 / 触屏输入、HUD 同步、菜单、弹层与战绩分享（海报预览、PNG 导出、文案复制、系统分享） |
+| 80 | `src/80-main.js` | 159 | 启动 IIFE、`window.__RIFT__` | 组装对象、主循环、尺寸适配、减少动态效果偏好与调试接口（含 `share` 与 `overlay.share`） |
 
 ### 2.4 源码合并与交付产物
 
@@ -150,10 +151,11 @@ src/00-config.js ─┐
 src/10-audio.js  ─┤
 src/20-render.js ─┤
 src/30-models.js ─┤   tools/build.mjs（仅 Node 内置模块）
-src/40-world.js  ─┼──────────────────────────────────────► game.js（251.4 KB，经典脚本 + IIFE）
+src/40-world.js  ─┼──────────────────────────────────────► game.js（约 275 KB，经典脚本 + IIFE）
 src/50-effects.js─┤
 src/60-game.js   ─┤
-src/70-ui.js     ─┤   src/styles.css + assets/fonts/*.woff2 ─► styles.css（315.1 KB，字体转 base64）
+src/65-share.js  ─┤
+src/70-ui.js     ─┤   src/styles.css + assets/fonts/*.woff2 ─► styles.css（约 354 KB，字体转 base64）
 src/80-main.js   ─┘
 ```
 
@@ -661,15 +663,16 @@ mesh = {
 | 底部 HUD | `.hud-speed`（`#speedValue`、`#speedFill`、`#speedBar`、`#speedState`）、`.hud-threat`（`#threatSegs` 9 段、`#threatLevel`、`#threatMul`、`#killCount`、`#coreCount`、`#threatNext`）、`#hudHints` | 航速与动态威胁面板、操作提示条 |
 | 主菜单 | `#screenMenu`（`.menu`：标题 Logo、引导文案、`.diff-card × 3`、`#startBtn`、`#menuBest`、`#menuStats`、操作条与规则摘要；`#menuBoard`） | 海报式左栏；右侧留给实时 3D 峡谷，宽屏（> 1180px 且高度 > 600px）时右上方悬浮 `#menuBoard` 本地排行榜 TOP 5 卡片（宽 292px，含名次、得分、难度、击落数、里程、日期与「查看完整榜单」按钮），非菜单状态淡出隐藏 |
 | 暂停 | `#screenPause`（`#pauseScore`、`#resumeBtn`、`#restartFromPauseBtn`、`#menuFromPauseBtn`） | `role="dialog" aria-modal="true"`；打开时聚焦「继续航程」 |
-| 结束 | `#screenOver`（`#overCause`、`#finalScore`、`#recordTag`、`#statKills/Cores/Hits/Dist/Time/Diff`、`#overBest`、`#overPrevBest`、`#overRank`、`#againBtn`、`#overBoardBtn`、`#overMenuBtn`） | 结算面板；`#overRank` 显示「本地排行榜第 N 名」或「本局未进入本地排行榜前 10 名」；打开时聚焦「再战一局」 |
+| 结束 | `#screenOver`（`#overCause`、`#finalScore`、`#recordTag`、`#statKills/Cores/Hits/Dist/Time/Diff`、`#overBest`、`#overPrevBest`、`#overRank`、`#againBtn`、`#shareBtn`、`#overBoardBtn`、`#overMenuBtn`） | 结算面板；`#overRank` 显示「本地排行榜第 N 名」或「本局未进入本地排行榜前 10 名」；`#shareBtn`（`.btn-share`，分享节点 SVG +「分享战绩」）打开分享弹层；打开时聚焦「再战一局」 |
 | 排行榜弹层 | `#screenBoard`（`.dialog--board`：`#boardCloseBtn`、`#boardCloseBtn2`、`#boardList`、`#boardEmpty`、`.board-foot`） | `role="dialog" aria-modal="true"` 的居中弹层，`z-index: 40` 盖住顶栏；按得分降序展示前 10 名（名次、得分、难度徽标、击落 / 星核 / 里程 / 存活时间、日期），前三名有金 / 银 / 铜左边框；从结束界面打开时高亮 `.is-current` 并显示「本局」标签；`#app[data-board="open"]` 标记打开状态；支持点击遮罩、`Esc`、`L`、`Enter` 关闭 |
+| 分享弹层 | `#screenShare`（`.dialog--share`：`#shareCloseBtn`、`#shareCanvas`、`#shareText`、`#shareSaveBtn`、`#shareCopyBtn`、`#shareNativeBtn`） | `role="dialog" aria-modal="true"` 的居中弹层，`z-index: 45` 盖住顶栏；左栏为 1080×1440 海报预览画布，右栏为战绩文案与导出按钮，`#shareNativeBtn` 仅在支持 `navigator.share` 时显示；`#app[data-share="open"]` 标记打开状态；仅游戏结束状态可打开，点击遮罩、`Esc` 或关闭按钮退出并归还焦点 |
 | 触屏 | `#touchControls`（四个方向 `.tbtn` + `.tbtn-fire`） | 仅在游戏状态且 `(hover: none)` / `(pointer: coarse)` / 宽度 ≤ 820px 时显示 |
 
 `#app[data-state]` 通过 CSS 属性选择器统一控制 HUD、准星与弹层显隐；`<html data-theme>` 控制整套 CSS 变量。`<head>` 中的内联脚本在样式加载前读取 `rift-runner-prefs-v1` 的 `theme`，避免首屏主题闪烁。
 
 ### 7.2 键盘分发表
 
-所有按键在 `window` 的 `keydown` 中先调用 `audio.unlock()`；带 `Ctrl/Meta/Alt` 时忽略。`N`（昼夜）与 `M`（静音）任意状态有效（`M` 在长按重复时只触发一次）。`L`（排行榜）在主菜单与结束界面有效；排行榜弹层打开时优先拦截 `Esc` / `L` / `Enter` / `Space` 关闭弹层，其余按键直接返回。`toggleSound` 会同步更新右上角按钮（`M` 角标、斜线喇叭图标、`aria-pressed`、`title` 与「音效 开 / 关」）并弹出 toast；HUD 底部提示、主菜单操作条与暂停弹层都标注 `M 静音` / `M 静音 / 恢复声音`。
+所有按键在 `window` 的 `keydown` 中先调用 `audio.unlock()`；带 `Ctrl/Meta/Alt` 时忽略。`N`（昼夜）与 `M`（静音）任意状态有效（`M` 在长按重复时只触发一次）。`L`（排行榜）在主菜单与结束界面有效；排行榜弹层打开时优先拦截 `Esc` / `L` / `Enter` / `Space` 关闭弹层，其余按键直接返回。分享弹层打开（或正在生成）时优先于排行榜处理：仅 `Esc` 关闭弹层，其余按键直接返回（不阻止按钮默认激活），因此不会触发结束界面的 `Enter` 重开、`Escape` 返回机库或 `L` 榜单。结束界面的 `Enter` 在焦点位于按钮 / 链接（`onControl`）时不再被全局处理器拦截，而是交给浏览器原生激活——默认聚焦「再战一局」时仍重开，聚焦「分享战绩」时打开分享弹层，聚焦其他按钮时执行各自点击行为；焦点不在控件上时仍由全局处理器以当前难度重开。`toggleSound` 会同步更新右上角按钮（`M` 角标、斜线喇叭图标、`aria-pressed`、`title` 与「音效 开 / 关」）并弹出 toast；HUD 底部提示、主菜单操作条与暂停弹层都标注 `M 静音` / `M 静音 / 恢复声音`。
 
 | 状态 | 按键 | 行为 |
 | --- | --- | --- |
@@ -681,7 +684,9 @@ mesh = {
 | `menu` | `Enter` | 开始游戏（即便焦点停留在难度或主题按钮上；`Space` 仅在焦点不在按钮上时开始） |
 | `menu` / `gameover` | `L` | 打开本地排行榜弹层（播放点击音） |
 | 排行榜弹层打开 | `Esc` / `L` / `Enter` / `Space` | 关闭弹层，焦点归还打开前的元素；其余按键被忽略 |
-| `gameover` | `Enter` | 以当前难度重新开始 |
+| 分享弹层打开 | `Esc` | 关闭弹层，焦点归还「分享战绩」按钮；其余按键被忽略（弹层内按钮通过默认激活响应 `Enter` / `Space`） |
+| `gameover` | `Enter`（焦点不在控件上） | 以当前难度重新开始 |
+| `gameover` | `Enter`（焦点在按钮 / 链接上） | 不拦截，交给原生点击激活：再战一局 / 分享战绩 / 查看排行榜 / 返回机库 |
 | `gameover` | `Escape` | 返回主菜单 |
 
 `keyup` 始终按 `KEY_ACTIONS` 清除对应动作。菜单中鼠标点击任意按钮（难度、主题、声音、开始）都会触发 `audio.unlock()`；`Esc` 在菜单中不绑定行为。
@@ -713,6 +718,7 @@ mesh = {
 | `max-width: 1060px` | 菜单加宽至 66vw，隐藏 `.menu-note` |
 | `max-height: 760px` 且宽度 > 900px | 紧凑桌面菜单：缩小 Logo 间距、隐藏难度卡片刻度条与规则摘要、压缩 HUD 面板内边距 |
 | `max-width: 900px` | 移动布局：菜单单列占满宽度，难度卡片变为紧凑横向两行；顶部操作按钮只保留图标；HUD 面板移至顶部 `top: 96px`（宽度 152px），警示条移至 `top: 214px`；结束面板全屏可滚动 |
+| `max-width: 760px` | 分享弹层改为单列：海报预览居中缩至 `min(232px, 60vw)`，`.share-panel` 设为 `display: contents` 并按「说明 → 操作按钮 → 文案 → 提示」重排，保证窄屏首屏即可看到保存 / 复制 / 系统分享按钮 |
 | `(hover: none), (pointer: coarse), (max-width: 820px)` | 在 `playing` 状态下显示 `#touchControls`；精细指针桌面设备强制隐藏 |
 | `max-width: 950px` 且 `max-height: 520px` 且横屏 | 手机横屏紧凑布局：菜单改为双栏网格（左标题 / 右难度与开始），难度卡片单行显示，隐藏次要文字；游戏内 HUD 面板缩至顶部 62px、方向键与射击按钮缩小、警示条移到底部居中 |
 | `max-width: 420px` / `360px` | 进一步缩小 Logo 与 HUD 面板宽度，隐藏部分次要指标 |
@@ -721,7 +727,8 @@ mesh = {
 ### 7.5 无障碍与交互细节
 
 - 所有图标按钮拥有 `aria-label` / `title`，昼夜按钮使用 `aria-pressed`，难度卡片使用 `role="radio"` + `aria-checked`；`aria-live` 仅用于预警条、提示条与结束弹层，避免得分播报打扰。
-- 暂停与结束面板设置 `role="dialog" aria-modal="true"`，打开时自动聚焦主按钮；关闭时 `blurActive()` 防止焦点残留到隐藏按钮。
+- 暂停与结束面板设置 `role="dialog" aria-modal="true"`，打开时自动聚焦主按钮；关闭时 `blurActive()` 防止焦点残留到隐藏按钮。分享弹层同样为模态对话框，打开时聚焦「保存战绩图片」，关闭后把焦点归还 `#shareBtn`；打开期间 `setShareBackgroundInert(true)` 把 `#app` 中除 `#screenShare` 与 `#toast` 外的全部子节点设为 `inert`（背景无法聚焦或点击，提示条仍可被读屏播报），关闭时按记录的列表恢复。海报画布设置 `role="img"`，`aria-label` 动态描述难度、得分、击落 / 星核数、名次与新纪录。
+- 全局限定：`.toast` 的 `z-index` 为 50，高于排行榜（40）与分享弹层（45），弹层内触发的「已复制 / 已保存 / 请手动复制」提示不会被遮罩压住。
 - `button:focus-visible` 使用 2px 主题焦点色描边；`clip-path` 容器内改用内阴影（`box-shadow: inset 0 0 0 2px var(--focus)`）保证焦点可见。
 - 触屏按钮使用 `touch-action: none`、`user-select: none` 与 `pointercancel` / `lostpointercapture` 兜底释放；`contextmenu` 被阻止。
 - `visibilitychange` 隐藏页面时自动暂停；`window.blur` 清空所有按键与鼠标按住状态。
@@ -734,6 +741,18 @@ mesh = {
 - **完整榜单弹层**：`openBoard()` 仅在 `menu` / `gameover` 状态可用：记录当前焦点 → `renderBoard()` 以 DOM API（`createElement` / `textContent`）生成行 → 显示 `#screenBoard` 并在 `#app` 上写入 `data-board="open"`；`closeBoard()` 隐藏弹层、恢复焦点，可传入 `playSound = false` 供 `onGameStart` / `onMenu` / `showGameOver` 强制静默关闭。
 - **结束界面**：`showGameOver()` 根据 `game.lastRunRecord` 写入 `#overRank`（进入前 10 显示「本地排行榜第 N 名」，否则提示未上榜）；「查看排行榜」按钮（`#overBoardBtn`）打开弹层时，`renderBoard()` 用 `lastRunRecord.record.id` 匹配并高亮「本局」行。
 - **日期格式**：`formatRecordDate(ts)` 将时间戳格式化为本地时间 `MM-DD HH:mm`，缺失或非法时间显示 `—`。
+
+### 7.7 战绩分享
+
+- **数据汇总**：`showGameOver()` 把本局 `{ stats, newRecord }` 存入 `ui.lastOver`；`buildSharePayload()` 结合 `game.lastRunRecord`（`entered`、`rank`、`record.date`）与 `game.theme` 生成 `{ stats, newRecord, entered, rank, date, theme, url: SITE_URL }`。`onGameStart` / `onMenu` 会清空 `lastOver` 并以 `closeShare(false)` 静默关闭弹层。
+- **文案拼装**（`src/65-share.js`）：`buildShareText(payload)` 生成四行文案——标题行（难度名与四舍五入得分）、统计行（击落 / 星核 / 撞击 / 里程 / 存活时间保留 1 位小数）、成就行（`本地排行榜第 N 名` 与 `刷新个人新纪录` 按条件拼接，均不满足时整行省略）以及固定链接行（默认 `https://shooting.lucumt.info`，可被 `payload.url` 覆盖）。`formatShareDate(ts)` / `formatShareStamp(ts)` 分别产出 `YYYY.MM.DD` 与 `YYYYMMDD`。
+- **海报绘制**：`renderShareCard(ctx, payload, scene)` 在 1080×1440 坐标内同步绘制，内部成对 `save/restore`：先铺墨色底（白昼 `#120c09` / 黑夜 `#050817`），顶部 760px 以 cover 方式嵌入 `#scene` 截图（空画布或异常时退化为主题色渐变），叠加底部融入墨色与左侧 / 顶部压暗渐变；随后绘制切割太阳标 +「逐光 / RIFT RUNNER」品牌、右上难度斜切标签、「任务终止 · 裂谷战绩」标题、最终得分（`italic 800` Barlow Condensed，初始 260px，宽度超过 620px 逐级缩至最低 150px）、右对齐堆叠的「新纪录」（金）与「本地排行榜 第 N 名」（强调色）斜切标签、3 列 × 2 行六项统计、日期与站点域名页脚，以及底部 14px 整宽强调色条。中文使用得意黑（子集已覆盖当前 `index.html` 与 `src/` 中出现的全部汉字与标点），数字与拉丁使用 Barlow Condensed；`document.fonts.load` 在绘制前确保字体就绪。
+- **弹层状态机**：`ui.share = { open, opening, token, text, blob, returnFocus, sharing, inerted }`。`openShare()` 仅接受 `gameover` 状态且需 `lastOver` 存在；先记录 `token` 并 `await ensureShareFonts()`，完成后若 `token` 变化、状态已离开 `gameover`、已取消或排行榜已打开（`openBoard()` 在分享打开 / 正在打开时也会直接返回，避免两层叠加）则放弃；否则重设画布 1080×1440、清空并重绘海报，写入 `#shareText`、画布 `aria-label`、`#shareNativeBtn.hidden = !canNativeShare()`，显示弹层、将背景设为 `inert` 并聚焦保存按钮；随后立即调用 `getShareBlob()` 预生成 PNG Blob。`closeShare(playSound)` 隐藏弹层、`token++` 使未完成的打开失效、清空缓存的 Blob 与 `sharing` 标记、恢复背景 `inert` 状态并归还焦点。
+- **导出与降级**：
+  - 保存：`getShareBlob()` 通过 `shareCanvas.toBlob('image/png')` 生成并缓存 Blob（仅当 `token` 未变化时写入缓存，旧弹层的回调不会污染新弹层）；`saveShareImage()` 创建临时 `<a download="rift-runner-<得分>-<YYYYMMDD>.png">` 点击下载，约 2 秒后回收 Object URL，并在 `await` 后校验 `token` 与 `open` 防止过期下载。
+  - 复制：`writeClipboard(text)` 先尝试 `navigator.clipboard.writeText`，失败或不可用时回退为临时只读 `<textarea>` + `document.execCommand('copy')`；仍失败时 `copyShareText()` 提示手动复制并选中 `#shareText` 文本。
+  - 系统分享：`nativeShare()` 使用 `sharing` 防重入（进行中重复点击直接忽略）；优先读取已预生成 / 缓存的 Blob，使 `navigator.share` 能在点击手势内同步调用（避免 WebKit 因 `toBlob` 异步回调丢失用户手势）；在 `navigator.canShare({ files })` 允许时附带海报 `File`，否则仅分享标题、文案与链接；`AbortError`（用户取消）静默返回；带文件失败时重试不带文件的文字分享；整体仍失败则回退 `copyShareText()`。
+  - 所有异步步骤（字体等待、`toBlob`、系统分享）在弹层已关闭或 `token` 变化后都会放弃后续 UI 动作。
 
 ---
 
@@ -756,8 +775,9 @@ mesh = {
 | --- | --- |
 | `game` / `renderer` / `world` / `effects` / `audio` / `ui` | 各核心对象实例，便于控制台检查 |
 | `models` | `getModels()` 返回的缓存模型集合（含面片数，可用于检查） |
+| `share` | 分享核心导出：`SITE_URL`、`SHARE_CARD`（`{ width: 1080, height: 1440 }`）、`buildShareText(payload)`、`renderShareCard(ctx, payload, scene)` |
 | `logic` | 常量与纯函数导出：`START_SCORE`、`SCORE_MONSTER`、`SCORE_ENERGY`、`PENALTY_OBSTACLE`、`THREAT_STEP`、`MAX_TIER`、`DIFFICULTIES`、`DIFFICULTY_ORDER`、`THEMES`、`MONSTER_INFO`、`LANES`、`BASE_SPEED`、`MIN_SPEED`、`MAX_SPEED`、`SPAWN_Z`、`getThreat`、`getSpawnParams`、`applyScoreDelta`、`rollWaveSize`、`rollMonsterType`、`stepPlayerPhysics`、`speedToKmh`、`speedRatio`、`clamp`、`lerp`、`smoothstep` |
-| `getState()` | 运行状态快照：`state`、`score`、`difficulty`、`theme`、`themeMix`、`playerX`、`playerSpeed`、`playerVx`、`invuln`、实体数量、`kills`、`cores`、`hits`、`elapsed`、`distance`、`params`、`threat`、`bests`、`audio`（调试状态）、`audioLog`、`stats`、`rendererStats`、`dpr`、`overlay`（三个弹层显隐） |
+| `getState()` | 运行状态快照：`state`、`score`、`difficulty`、`theme`、`themeMix`、`playerX`、`playerSpeed`、`playerVx`、`invuln`、实体数量、`kills`、`cores`、`hits`、`elapsed`、`distance`、`params`、`threat`、`bests`、`audio`（调试状态）、`audioLog`、`stats`、`rendererStats`、`dpr`、`overlay`（四个弹层显隐：`menu`、`pause`、`over`、`share`） |
 | `spawnMonster(type, x, z, speed)` | 立即在指定位置生成一只已长大的恐龙（默认 `raptor`、玩家当前 `x`、`z = 20`、速度 0.01 便于定点测试） |
 | `spawnEnergy(x, z)` | 生成一颗定点星核（`age = 1, scale = 1`） |
 | `spawnObstacle(lane, z, type)` | 在指定车道索引、深度与类型（`rock` / `pylon`）生成障碍 |
@@ -778,16 +798,16 @@ mesh = {
 | 步骤 | 说明 | 产物 |
 | --- | --- | --- |
 | 1 | 列出 `src/` 中匹配 `/^\d+-.*\.js$/` 的文件并按名称排序 → `00-config … 80-main`；逐文件添加分隔注释并去除首尾空白 | 合并体 |
-| 2 | 前置 7 行说明 banner，包入 `(function () { 'use strict'; … })();` | `game.js`（约 251 KB，6,748 行） |
-| 3 | 读取 `src/styles.css`，将 5 个字体占位符替换为 `assets/fonts/*.woff2` 的 base64 Data URI | `styles.css`（约 315 KB，2,717 行） |
+| 2 | 前置 7 行说明 banner，包入 `(function () { 'use strict'; … })();` | `game.js`（约 275 KB，约 7,450 行） |
+| 3 | 读取 `src/styles.css`，将 5 个字体占位符替换为 `assets/fonts/*.woff2` 的 base64 Data URI | `styles.css`（约 354 KB，约 2,890 行） |
 
 脚本仅导入 `node:fs`、`node:path`、`node:url`，不依赖任何 npm 包。当前交付物的大小随文件头部与字体子集变化略有浮动。
 
 ### 9.2 字体与子集化
 
-- `assets/fonts/` 保存：得意黑完整 woff2（约 1.15 MB，用于生成子集）、得意黑子集 `SmileySans-Subset.woff2`（约 108 KB，覆盖构建时 `index.html` 与 `src/` 中出现的 880 余个去重字符 + 拉丁字母、数字与常用标点）、Barlow Condensed 500/600/700/800（各约 20–22 KB）、`LICENSE.txt`。
+- `assets/fonts/` 保存：得意黑完整 woff2（约 1.15 MB，用于生成子集）、得意黑子集 `SmileySans-Subset.woff2`（约 135 KB / 1,259 字形，覆盖当前 `index.html` 与 `src/` 中出现的 1,100 余个去重字符 + 拉丁字母、数字与常用标点）、Barlow Condensed 500/600/700/800（各约 20–22 KB）、`LICENSE.txt`。子集已包含「战绩 / 排行榜 / 分享 / 名次 / 修改说明」等全部当前界面与海报所需汉字（2026-12-26 重新生成并通过测试字形覆盖检查）。
 - 字体通过 `@font-face` 的 `data:font/woff2;base64,…` 内嵌到最终 `styles.css`；`index.html` 不直接请求字体文件，因而在 `file://` 下不存在跨域问题。
-- 子集字体在开发机用 `subset-font`（HarfBuzz WASM）生成一次后作为静态源文件提交；`tools/build.mjs` 本身不依赖该工具。若界面新增汉字，需要重新生成子集后再构建。
+- 子集字体在开发机用 `subset-font`（HarfBuzz WASM）生成一次后作为静态源文件提交；`tools/build.mjs` 本身不依赖该工具。若界面或海报新增汉字，需要重新生成子集后再构建——`document.fonts.check()` 在缺字时仍返回 `true`，因此端到端测试用画布对比（`"Smiley Sans"` 与无衬线回退的像素差异）检查海报与分享弹层中的全部 CJK 字符是否真正由得意黑绘制。
 
 ### 9.3 零依赖保证
 
@@ -831,15 +851,20 @@ Page.enable / Runtime.enable / Emulation.setDeviceMetricsOverride(1440×900, dpr
 | 9. 暂停与静音 | 键盘 / 按钮暂停、冻结、静音与快捷键提示 | `P` 后 `paused`、弹层显示、`audio.paused`、350ms 内 `elapsed` 不变、按钮文案变「继续」；`P` 与按钮可恢复；`M` 与点击按钮切换静音并更新 `aria-pressed` /「音效 关」；HUD 提示、主菜单操作条与暂停弹层均含 `M 静音`，声音按钮含 `M` 角标且 `title` 含 `(M)` |
 | 10. 死亡、结算与持久化 | 死亡演出、结算字段、音乐持续、重开、最高分、跨刷新持久化 | 生成翼龙触碰后经历 `dying → gameover`，`gameOver` 音效；标题「任务终止」、原因含「翼龙」、最终得分滚动到 345、新纪录显示且最高纪录 345；结束界面 `audio.state === 'running'`、`level > 0.0005`、700ms 后 `step` 变化；`Enter` 重开回到 100 分；二次低分死亡不显示新纪录；返回机库显示 345；`reload()` 后难度、最高分、卡片最高分与激活态保留 |
 | 11. 本地排行榜 | 空榜提示、每局自动记录、按得分降序、同分与脏数据、前 10 截断、各入口打开弹层、本局高亮与持久化 | 清空存储后 `game.records.length === 0`、`#menuBoard` 显示占位提示、操作条含「L 排行榜」；游戏中 `#boardBtn` 与菜单卡片隐藏；连续三局 210 → 520 → 345 后 `records` 依次为 `[210]`、`[520,210]`、`[520,345,210]`，`#overRank` 分别显示第 1 / 1 / 2 名，localStorage 同步；结束界面点击「查看排行榜」弹层行序 `520 / 345 / 210`、仅本局行 `.is-current` 且含「本局」标签，`Esc` 关闭后仍在结束界面；返回主菜单后 TOP 5 卡片同步，`L` 键与 `#boardBtn` 均可开关弹层；刷新后记录保留；预置 13 条乱序记录 + 2 条脏数据后刷新得到 `[999,900,880,810,730,640,560,480,420,310]` 共 10 条，菜单只显示前 5 条，弹层显示 10 条 |
-| 12. 异常检查 | 全程未捕获异常 | `pageErrors` 为空数组 |
+| 12. 分享核心 | 文案按名次 / 纪录组合拼接与省略、链接覆盖；海报按主题绘制与异常场景兜底 | 四种 `buildShareText` 组合逐行匹配预期（未上榜未破纪录省略第 3 行，`url` 可覆盖）；`renderShareCard` 在黑夜 + 真实场景、白昼 + `null` + 5 位分数、白昼 + 0 分、白昼 + 0×0 画布下均产出不透明多色画面，底部装饰条像素为离子青 `[62,230,255]` / 信号橙 `[255,107,44]` |
+| 13. 分享入口与弹层 | 入口仅结束时可见、键盘激活、打开预览、模态隔离、按键隔离、关闭与状态清理 | 游戏进行中 `#shareBtn` 不可见且 `openShare()` 无效；结束后弹层默认隐藏、按钮位于 `.over-actions`；聚焦 `#shareBtn` 按 Enter（带 `\r` 的真实按键事件）打开弹层而非重开；打开后 `overlay.share === true`、`#shareCanvas` 为 1080×1440、颜色数 > 24、预览等比显示、`aria-label` 含难度与得分、文案逐行匹配本局结算、焦点落在 `shareSaveBtn`、`#shareNativeBtn.hidden === !hasShare`；`#screenOver` 与 `.top-actions` 为 `inert`、背景 `#boardBtn` 无法聚焦、`#toast` 不设为 `inert`、`ui.openBoard()` 不生效；弹层内 `Enter` 不重开、`L` 不叠加榜单；`Esc` / 遮罩 / 关闭按钮均可关闭并回到结束界面，`Esc` 关闭后焦点回 `#shareBtn`、`inert` 恢复，失焦后 `Enter` 重开恢复；`game.startGame` / `backToMenu` 自动关闭弹层 |
+| 14. 分享导出与降级 | 预生成 Blob、提示条层级、保存 PNG、复制文案三级回退、系统分享成功 / 防重入 / 取消 / 失败链 | 打开弹层后即预生成 `Blob`；复制后提示条 `.is-on` 且计算 `z-index` 大于 `#screenShare`；Clipboard 成功写入完整文案并 toast，`writeText` 拒绝时回退 `execCommand('copy')`，两者失败或 `clipboard` / `execCommand` 均不存在时提示手动复制；保存得到 `rift-runner-345-YYYYMMDD.png` 的 `blob:` 链接，`fetch` 出的 Blob 为 `image/png`、> 20 KB、解码尺寸 1080×1440；`navigator.share` 携带标题、文案、链接与 PNG 文件；进行中重复点击只调用一次并保持 `sharing` 标记，完成后解除；`AbortError` 不重试不回退且弹层保持打开；带文件失败时重试无文件分享；整体失败且 `canShare` 抛错时回退复制文案 |
+| 15. 得意黑字形覆盖 | 内嵌子集是否真正包含海报与分享弹层的全部中文 | 收集海报文案与 `#screenOver` / `#screenShare` 中的 CJK 字符（必须 > 80 个，实际 140 个），用画布把 `"Smiley Sans", sans-serif` 与 `sans-serif` 逐字栅格化并比较 alpha 像素，差异为 0 即视为缺字回退；要求缺失列表为空（修复前为 `绩榜名享看案友聊社` 等） |
+| 16. 异常检查 | 全程未捕获异常 | `pageErrors` 为空数组 |
 
-最近一次运行（Windows 10、Node.js v26.15.1、Edge 无头模式）结果：**13 项全部通过（12 个子测试 + 顶层验收），0 失败，耗时约 48–56 秒**。
+最近一次运行（Windows 10、Node.js v26.15.1、Edge 无头模式）结果：**17 项全部通过（16 个子测试 + 顶层验收），0 失败，耗时约 80–90 秒**。
 
 ### 10.3 手工验证补充
 
 除自动化测试外，交付前还执行了以下检查：
 
-- 桌面 1440×900 / 1280×720 与手机竖屏 390×844、横屏 844×390 的截图审查（主菜单、游戏、暂停、结束），确认无横向溢出、触控按钮可见、菜单与 HUD 不遮挡关键操作区；
+- 桌面 1440×900 / 1280×720 与手机竖屏 390×844、横屏 844×390 的截图审查（主菜单、游戏、暂停、结束、分享弹层），确认无横向溢出、触控按钮可见、菜单与 HUD 不遮挡关键操作区；
+- 导出分享海报 PNG 目视复核：白昼 / 黑夜主题、3 位与 5 位分数、上榜 / 新纪录 / 无标签组合下，品牌、难度标签、分数、标签、六项统计与页脚均不重叠、不溢出；手机竖屏分享弹层首屏即可看到海报预览与保存 / 复制 / 系统分享按钮；重新生成得意黑子集后复核「裂谷战绩」「分享战绩」「本地排行榜 第 N 名」均以得意黑一致渲染，并确认弹层内触发的提示条显示在遮罩之上清晰可读；
 - 自动游玩脚本在简单 / 中等 / 困难下各运行 14–22 秒，确认星核出现频率、波次与障碍密度随难度与分数上升，过程中无控制台错误；
 - 白昼 / 黑夜场景与主菜单截图保存在 `assets/screenshots/` 与根目录 `shooting-game-page.png`，供文档展示与视觉回归参考。
 

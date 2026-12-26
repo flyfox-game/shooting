@@ -80,6 +80,14 @@ class UI {
       overMenuBtn: id('overMenuBtn'),
       overBoardBtn: id('overBoardBtn'),
       overRank: id('overRank'),
+      shareBtn: id('shareBtn'),
+      screenShare: id('screenShare'),
+      shareCanvas: id('shareCanvas'),
+      shareCloseBtn: id('shareCloseBtn'),
+      shareText: id('shareText'),
+      shareSaveBtn: id('shareSaveBtn'),
+      shareCopyBtn: id('shareCopyBtn'),
+      shareNativeBtn: id('shareNativeBtn'),
       boardBtn: id('boardBtn'),
       screenBoard: id('screenBoard'),
       boardList: id('boardList'),
@@ -114,6 +122,8 @@ class UI {
     this.countRaf = 0;
     this.boardOpen = false;
     this.boardReturnFocus = null;
+    this.lastOver = null;
+    this.share = { open: false, opening: false, token: 0, text: '', blob: null, returnFocus: null, sharing: false, inerted: null };
 
     this._onKeyDown = this.onKeyDown.bind(this);
     this._onKeyUp = this.onKeyUp.bind(this);
@@ -185,6 +195,27 @@ class UI {
     e.boardCloseBtn2.addEventListener('click', () => this.closeBoard());
     e.screenBoard.addEventListener('pointerdown', (ev) => {
       if (ev.target === e.screenBoard) this.closeBoard();
+    });
+    // 战绩分享：结束界面的入口、弹层关闭与遮罩
+    e.shareBtn.addEventListener('click', () => this.openShare());
+    e.shareCloseBtn.addEventListener('click', () => this.closeShare());
+    e.screenShare.addEventListener('pointerdown', (ev) => {
+      if (ev.target === e.screenShare) this.closeShare();
+    });
+    e.shareSaveBtn.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playClick();
+      this.saveShareImage();
+    });
+    e.shareCopyBtn.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playClick();
+      this.copyShareText();
+    });
+    e.shareNativeBtn.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playClick();
+      this.nativeShare();
     });
 
     // 触屏按钮
@@ -277,6 +308,13 @@ class UI {
     }
 
     const g = this.game;
+    if (this.share.open || this.share.opening) {
+      if (code === 'Escape') {
+        ev.preventDefault();
+        if (!ev.repeat) this.closeShare();
+      }
+      return;
+    }
     if (this.boardOpen) {
       if (code === 'Escape' || code === 'KeyL' || code === 'Enter' || code === 'NumpadEnter' || code === 'Space') {
         ev.preventDefault();
@@ -346,6 +384,8 @@ class UI {
 
     if (g.state === 'gameover') {
       if ((code === 'Enter' || code === 'NumpadEnter') && !ev.repeat) {
+        // 焦点在按钮 / 链接上时交给浏览器原生激活（再战一局、分享战绩、查看排行榜、返回机库）
+        if (onControl) return;
         ev.preventDefault();
         g.startGame(g.difficulty);
       } else if (code === 'Escape' && !ev.repeat) {
@@ -515,6 +555,7 @@ class UI {
   openBoard() {
     const g = this.game;
     if (this.boardOpen) return;
+    if (this.share.open || this.share.opening) return;
     if (g.state !== 'menu' && g.state !== 'gameover') return;
     this.audio.unlock();
     this.audio.playClick();
@@ -540,10 +581,295 @@ class UI {
     }
   }
 
+  // ───────────────────────── 战绩分享 ─────────────────────────
+
+  /** 汇总本局结算数据，供海报与文案使用 */
+  buildSharePayload() {
+    const o = this.lastOver;
+    if (!o || !o.stats) return null;
+    const lr = this.game.lastRunRecord;
+    const entered = !!(lr && lr.entered);
+    const rec = lr && lr.record;
+    return {
+      stats: o.stats,
+      newRecord: !!o.newRecord,
+      entered,
+      rank: entered ? lr.rank : 0,
+      date: (rec && Number(rec.date)) || Date.now(),
+      theme: this.game.theme,
+      url: SITE_URL,
+    };
+  }
+
+  canNativeShare() {
+    return typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  }
+
+  /** 海报会用到得意黑与 Barlow Condensed，绘制前确保内嵌字体已就绪 */
+  async ensureShareFonts() {
+    if (!document.fonts || !document.fonts.load) return;
+    try {
+      await Promise.all([
+        document.fonts.load('400 40px "Smiley Sans"', '逐光任务终止'),
+        document.fonts.load('700 40px "Barlow Condensed"', 'RIFT RUNNER 0123456789'),
+        document.fonts.load('800 40px "Barlow Condensed"', '0123456789'),
+      ]);
+    } catch (e) { /* 字体加载失败时退回系统字体 */ }
+  }
+
+  shareAriaLabel(payload) {
+    const s = payload.stats || {};
+    const d = DIFFICULTIES[s.difficulty] || DIFFICULTIES.medium;
+    let text = '分享卡片预览：' + d.name + '难度，' + Math.max(0, Math.round(Number(s.score) || 0)) + ' 分，击落恐龙 ' +
+      Math.max(0, Math.floor(Number(s.kills) || 0)) + ' 只，回收星核 ' + Math.max(0, Math.floor(Number(s.cores) || 0)) + ' 枚';
+    if (payload.entered && payload.rank > 0) text += '，本地排行榜第 ' + payload.rank + ' 名';
+    if (payload.newRecord) text += '，新纪录';
+    return text + '。';
+  }
+
+  async openShare() {
+    const g = this.game;
+    if (g.state !== 'gameover' || this.share.open || this.share.opening || !this.lastOver) return;
+    this.audio.unlock();
+    this.audio.playClick();
+    if (this.boardOpen) this.closeBoard(false);
+    const payload = this.buildSharePayload();
+    if (!payload) return;
+    const token = ++this.share.token;
+    this.share.opening = true;
+    await this.ensureShareFonts();
+    if (token !== this.share.token || g.state !== 'gameover' || !this.share.opening) return;
+    if (this.boardOpen) {
+      this.share.opening = false;
+      return;
+    }
+    const cv = this.el.shareCanvas;
+    const ctx = cv.getContext('2d');
+    if (!ctx) {
+      this.share.opening = false;
+      return;
+    }
+    cv.width = SHARE_CARD.width;
+    cv.height = SHARE_CARD.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    renderShareCard(ctx, payload, this.el.canvas);
+
+    this.share.text = buildShareText(payload);
+    this.share.blob = null;
+    this.share.sharing = false;
+    this.share.opening = false;
+    this.share.open = true;
+    this.share.returnFocus = this.el.shareBtn;
+    this.el.shareText.textContent = this.share.text;
+    cv.setAttribute('aria-label', this.shareAriaLabel(payload));
+    this.el.shareNativeBtn.hidden = !this.canNativeShare();
+    this.el.screenShare.hidden = false;
+    this.app.dataset.share = 'open';
+    this.setShareBackgroundInert(true);
+    this.blurActive();
+    if (this.el.shareSaveBtn && this.el.shareSaveBtn.focus) this.el.shareSaveBtn.focus({ preventScroll: true });
+    // 预生成海报 PNG Blob：点击「系统分享」时可直接同步调用 navigator.share，避免 await 丢失用户手势
+    this.getShareBlob();
+  }
+
+  /** 分享弹层为模态：打开时把 #app 其余子树设为 inert，关闭时恢复（提示条除外，保持读屏可播报） */
+  setShareBackgroundInert(on) {
+    if (on) {
+      if (this.share.inerted) return;
+      const list = [];
+      for (const el of Array.from(this.app.children)) {
+        if (el === this.el.screenShare || el === this.el.toast) continue;
+        if (el.inert) continue;
+        el.inert = true;
+        list.push(el);
+      }
+      this.share.inerted = list;
+    } else {
+      const list = this.share.inerted;
+      if (!list) return;
+      for (const el of list) el.inert = false;
+      this.share.inerted = null;
+    }
+  }
+
+  closeShare(playSound = true) {
+    if (!this.share.open && !this.share.opening) return;
+    const wasOpen = this.share.open;
+    if (playSound && wasOpen) this.audio.playClick();
+    this.share.open = false;
+    this.share.opening = false;
+    this.share.sharing = false;
+    this.share.token++;
+    this.share.blob = null;
+    this.el.screenShare.hidden = true;
+    delete this.app.dataset.share;
+    this.setShareBackgroundInert(false);
+    const rf = this.share.returnFocus;
+    this.share.returnFocus = null;
+    if (wasOpen) this.blurActive();
+    if (rf && rf.focus && document.contains(rf)) {
+      try { rf.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+    }
+  }
+
+  shareFileName() {
+    const o = this.lastOver;
+    const rec = this.game.lastRunRecord && this.game.lastRunRecord.record;
+    const score = o && o.stats ? Math.max(0, Math.round(Number(o.stats.score) || 0)) : 0;
+    const date = (rec && Number(rec.date)) || Date.now();
+    return 'rift-runner-' + score + '-' + formatShareStamp(date) + '.png';
+  }
+
+  /** 把海报画布转成 PNG Blob（同一次弹层内缓存复用；弹层已关闭或重开时不写入旧结果） */
+  getShareBlob() {
+    if (this.share.blob) return Promise.resolve(this.share.blob);
+    const token = this.share.token;
+    return new Promise((resolve) => {
+      const cv = this.el.shareCanvas;
+      if (!cv || typeof cv.toBlob !== 'function') {
+        resolve(null);
+        return;
+      }
+      try {
+        cv.toBlob((blob) => {
+          if (blob && this.share.token === token) this.share.blob = blob;
+          resolve(blob || null);
+        }, 'image/png');
+      } catch (e) {
+        resolve(null);
+      }
+    });
+  }
+
+  async saveShareImage() {
+    if (!this.share.open) return;
+    const token = this.share.token;
+    const filename = this.shareFileName();
+    const blob = await this.getShareBlob();
+    if (!this.share.open || token !== this.share.token) return;
+    if (!blob) {
+      this.toast('图片生成失败，请稍后重试');
+      return;
+    }
+    try {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+      this.toast('战绩图片已保存 · 可直接发到聊天或社交平台');
+    } catch (e) {
+      this.toast('图片生成失败，请稍后重试');
+    }
+  }
+
+  /** 写入剪贴板：优先 Clipboard API，失败时回退 execCommand('copy') */
+  async writeClipboard(text) {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (e) { /* 回退到 execCommand */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-1000px';
+      ta.style.left = '-1000px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { ta.setSelectionRange(0, text.length); } catch (e) { /* 忽略 */ }
+      const ok = typeof document.execCommand === 'function' && document.execCommand('copy');
+      ta.remove();
+      return !!ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  selectShareText() {
+    try {
+      const el = this.el.shareText;
+      const sel = window.getSelection && window.getSelection();
+      if (!el || !sel) return;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch (e) { /* 忽略 */ }
+  }
+
+  async copyShareText() {
+    if (!this.share.open) return false;
+    const text = this.share.text || '';
+    const ok = await this.writeClipboard(text);
+    if (ok) {
+      this.toast('战绩文案已复制，快去分享吧');
+    } else {
+      this.toast('当前环境无法自动复制，请手动选择文案复制');
+      this.selectShareText();
+    }
+    return ok;
+  }
+
+  async nativeShare() {
+    if (!this.share.open || !this.canNativeShare() || this.share.sharing) return;
+    const token = this.share.token;
+    this.share.sharing = true;
+    try {
+      const text = this.share.text || '';
+      const base = { title: '逐光 · RIFT RUNNER', text, url: SITE_URL };
+      let data = base;
+      try {
+        if (typeof navigator.canShare === 'function') {
+          let blob = this.share.blob;
+          // 预生成的 Blob 已就绪时这里不会 await，navigator.share 在点击手势内同步调用
+          if (!blob) blob = await this.getShareBlob();
+          if (blob && typeof File === 'function') {
+            const file = new File([blob], this.shareFileName(), { type: 'image/png' });
+            if (navigator.canShare({ files: [file] })) data = { ...base, files: [file] };
+          }
+        }
+      } catch (e) {
+        data = base;
+      }
+      if (!this.share.open || token !== this.share.token) return;
+      try {
+        await navigator.share(data);
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+      if (!this.share.open || token !== this.share.token) return;
+      if (data !== base) {
+        try {
+          await navigator.share(base);
+          return;
+        } catch (err2) {
+          if (err2 && err2.name === 'AbortError') return;
+        }
+      }
+      if (!this.share.open || token !== this.share.token) return;
+      await this.copyShareText();
+    } finally {
+      if (this.share.token === token) this.share.sharing = false;
+    }
+  }
+
   // ───────────────────────── 游戏事件回调 ─────────────────────────
 
   onGameStart(game) {
     this.closeBoard(false);
+    this.closeShare(false);
+    this.lastOver = null;
     this.blurActive();
     this.el.screenMenu.hidden = true;
     this.el.screenPause.hidden = true;
@@ -567,6 +893,8 @@ class UI {
 
   onMenu(game) {
     this.closeBoard(false);
+    this.closeShare(false);
+    this.lastOver = null;
     this.el.screenMenu.hidden = false;
     this.el.screenPause.hidden = true;
     this.el.screenOver.hidden = true;
@@ -646,6 +974,8 @@ class UI {
 
   showGameOver(game, stats, newRecord) {
     this.closeBoard(false);
+    this.closeShare(false);
+    this.lastOver = { stats, newRecord: !!newRecord };
     this.app.dataset.state = 'gameover';
     this.el.screenPause.hidden = true;
     const d = DIFFICULTIES[stats.difficulty] || DIFFICULTIES.medium;

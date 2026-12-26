@@ -162,7 +162,12 @@ async function launchBrowser() {
     return send('Input.dispatchKeyEvent', { type, code, key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
   };
   const press = async (name) => {
-    await keyEvent('rawKeyDown', name);
+    if (KEYS[name][0] === 'Enter') {
+      // 真实 Enter 按键带回车字符，浏览器才会对聚焦按钮执行原生点击激活
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'Enter', key: 'Enter', text: '\r', unmodifiedText: '\r', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+    } else {
+      await keyEvent('rawKeyDown', name);
+    }
     await keyEvent('keyUp', name);
     await delay(70);
   };
@@ -793,6 +798,434 @@ test('逐光 · RIFT RUNNER 端到端验收', async (t) => {
     assert.deepEqual(manyRows, ['999', '900', '880', '810', '730', '640', '560', '480', '420', '310'], '弹层展示前 10 名且按得分降序');
     await b.press('Escape');
     await delay(100);
+  });
+
+  await t.test('分享核心：战绩文案按名次与纪录拼接，海报按昼夜主题绘制', async () => {
+    await b.navigate();
+    await b.clearStorageAndReload();
+    const out = await b.evaluate(`(() => {
+      const S = window.__RIFT__.share;
+      const stats = { score: 345, kills: 14, cores: 3, hits: 2, distance: 1234.4, elapsed: 45.64, difficulty: 'hard' };
+      const date = new Date(2026, 11, 26, 21, 30).getTime();
+      const full = S.buildShareText({ stats, newRecord: true, entered: true, rank: 2 });
+      const plain = S.buildShareText({ stats, newRecord: false, entered: false, rank: 0 });
+      const enteredOnly = S.buildShareText({ stats, newRecord: false, entered: true, rank: 10 });
+      const recordOnly = S.buildShareText({ stats, newRecord: true, entered: false, rank: 0 });
+      const zero = S.buildShareText({ stats: { ...stats, score: 0, difficulty: 'easy' }, newRecord: false, entered: true, rank: 1, url: 'https://example.test/x' });
+      const draw = (theme, score, scene) => {
+        const cv = document.createElement('canvas');
+        cv.width = S.SHARE_CARD.width; cv.height = S.SHARE_CARD.height;
+        const ctx = cv.getContext('2d');
+        S.renderShareCard(ctx, { stats: { ...stats, score }, newRecord: true, entered: true, rank: 2, date, theme }, scene);
+        const px = (x, y) => Array.from(ctx.getImageData(x, y, 1, 1).data);
+        const data = ctx.getImageData(0, 0, cv.width, cv.height).data;
+        const colors = new Set();
+        let transparent = 0;
+        for (let i = 0; i < data.length; i += 4 * 97) {
+          colors.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+          if (data[i + 3] !== 255) transparent++;
+        }
+        return { bar: px(540, 1436), colors: colors.size, transparent };
+      };
+      const scene = window.__RIFT__.renderer.canvas;
+      return {
+        site: S.SITE_URL, card: S.SHARE_CARD, full, plain, enteredOnly, recordOnly, zero,
+        night: draw('night', 345, scene), day: draw('day', 87654, null), zeroCard: draw('day', 0, scene),
+        emptyScene: draw('day', 345, document.createElement('canvas')),
+      };
+    })()`);
+    assert.equal(out.site, 'https://shooting.lucumt.info');
+    assert.deepEqual(out.card, { width: 1080, height: 1440 });
+    assert.equal(out.full, [
+      '【逐光 · RIFT RUNNER】我在「困难」难度拿下 345 分！',
+      '击落恐龙 14 只 · 回收星核 3 枚 · 撞击障碍 2 次 · 飞行 1234 m · 存活 45.6 s',
+      '本地排行榜第 2 名 · 刷新个人新纪录！',
+      '来裂谷一决高下：https://shooting.lucumt.info',
+    ].join('\n'));
+    assert.ok(out.plain.includes('存活 45.6 s\n来裂谷一决高下：'), '未上榜且未破纪录时省略第 3 行');
+    assert.ok(out.enteredOnly.includes('本地排行榜第 10 名！') && !out.enteredOnly.includes('新纪录'));
+    assert.ok(out.recordOnly.includes('刷新个人新纪录！') && !out.recordOnly.includes('排行榜第'));
+    assert.ok(out.zero.startsWith('【逐光 · RIFT RUNNER】我在「简单」难度拿下 0 分！'));
+    assert.ok(out.zero.includes('https://example.test/x'), '可覆盖分享链接');
+    assert.deepEqual(out.night.bar.slice(0, 3), [62, 230, 255], '黑夜主题底部装饰条为离子青');
+    assert.deepEqual(out.day.bar.slice(0, 3), [255, 107, 44], '白昼主题底部装饰条为信号橙');
+    assert.ok(out.night.colors > 24 && out.night.transparent === 0, '海报应绘制出多色不透明画面');
+    assert.ok(out.day.colors > 24 && out.day.transparent === 0, '无场景截图且 5 位分数时也能正常绘制');
+    assert.ok(out.zeroCard.colors > 24 && out.zeroCard.transparent === 0, '0 分也能正常绘制');
+    assert.ok(out.emptyScene.colors > 24 && out.emptyScene.transparent === 0, '0×0 空场景画布也能兜底绘制');
+  });
+
+  await t.test('分享入口与弹层：仅结束时出现，打开即预览海报并支持多种关闭方式', async () => {
+    await b.navigate();
+    await b.clearStorageAndReload();
+    await b.click('.diff-card[data-difficulty="hard"]');
+    await b.click('#startBtn');
+    await delay(260);
+    assert.equal(await b.evaluate('document.getElementById("shareBtn").offsetParent === null'), true, '游戏进行中分享按钮不可见');
+    assert.equal((await b.state()).overlay.share, false);
+    await b.evaluate('window.__RIFT__.ui.openShare(); true');
+    await delay(120);
+    assert.equal(await b.evaluate('window.__RIFT__.ui.share.open'), false, '非结束状态不会打开分享弹层');
+
+    const makeGameOver = async (score) => {
+      await b.evaluate(`(() => { const R = window.__RIFT__; R.freezeSpawns(true); R.clearField(); const g = R.game; g.player.invuln = 0; g.player.x = 0; g.player.vx = 0; g.kills = 14; g.cores = 3; g.hits = 2; g.distance = 1234; g.elapsed = 45.6; R.setScore(${score}); R.spawnMonster('ptera', 0, 2.4, 1.5); return true; })()`);
+      await b.waitFor('window.__RIFT__.game.state === "gameover"', 6000);
+      await delay(140);
+    };
+    await makeGameOver(345);
+
+    const before = await b.evaluate(`({
+      shareHidden: document.getElementById('screenShare').hidden,
+      btnText: document.getElementById('shareBtn').textContent.trim(),
+      btnVisible: document.getElementById('shareBtn').offsetParent !== null,
+      inActions: !!document.getElementById('shareBtn').closest('.over-actions'),
+    })`);
+    assert.equal(before.shareHidden, true);
+    assert.ok(before.btnText.includes('分享战绩'));
+    assert.equal(before.btnVisible, true);
+    assert.equal(before.inActions, true);
+
+    // 键盘用户在「分享战绩」按钮上按 Enter 应打开弹层（而不是触发再战一局）
+    await b.evaluate('document.getElementById("shareBtn").focus(); true');
+    assert.equal(await b.evaluate('document.activeElement && document.activeElement.id'), 'shareBtn');
+    await b.press('Enter');
+    await b.waitFor('window.__RIFT__.ui.share.open === true', 3000);
+    await delay(80);
+    const opened = await b.evaluate(`(() => {
+      const cv = document.getElementById('shareCanvas');
+      const ctx = cv.getContext('2d');
+      const data = ctx.getImageData(0, 0, cv.width, cv.height).data;
+      const seen = new Set();
+      for (let i = 0; i < data.length; i += 4 * 173) seen.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+      const rect = cv.getBoundingClientRect();
+      const ds = window.__RIFT__.game.deathStats || {};
+      const boardBtn = document.getElementById('boardBtn');
+      const focused = document.activeElement && document.activeElement.id;
+      boardBtn.focus();
+      return {
+        hidden: document.getElementById('screenShare').hidden,
+        overlay: window.__RIFT__.getState().overlay.share,
+        width: cv.width, height: cv.height, colors: seen.size,
+        dist: Math.round(Number(ds.distance) || 0), elapsed: (Number(ds.elapsed) || 0).toFixed(1),
+        aria: cv.getAttribute('aria-label'),
+        text: document.getElementById('shareText').textContent,
+        nativeHidden: document.getElementById('shareNativeBtn').hidden,
+        hasShare: typeof navigator.share === 'function',
+        previewW: Math.round(rect.width), previewH: Math.round(rect.height),
+        focused,
+        bgFocusable: document.activeElement === boardBtn,
+        overInert: document.getElementById('screenOver').inert === true,
+        topInert: document.querySelector('.top-actions').inert === true,
+        toastInert: document.getElementById('toast').inert === true,
+      };
+    })()`);
+    assert.equal(opened.hidden, false);
+    assert.equal(opened.overlay, true);
+    assert.equal(opened.width, 1080);
+    assert.equal(opened.height, 1440);
+    assert.ok(opened.colors > 24, '海报应绘制出丰富画面，实际颜色数 ' + opened.colors);
+    assert.ok(opened.previewW > 160 && opened.previewH > opened.previewW, '预览应等比显示');
+    assert.ok(opened.aria.includes('困难') && opened.aria.includes('345'), '海报无障碍描述应包含难度与得分：' + opened.aria);
+    assert.ok(opened.dist >= 1234 && opened.dist < 1250, '距离应沿用本局结算数据：' + opened.dist);
+    assert.ok(Number(opened.elapsed) >= 45.6 && Number(opened.elapsed) < 46.2, '存活时间应沿用本局结算数据：' + opened.elapsed);
+    assert.equal(opened.text, [
+      '【逐光 · RIFT RUNNER】我在「困难」难度拿下 345 分！',
+      '击落恐龙 14 只 · 回收星核 3 枚 · 撞击障碍 2 次 · 飞行 ' + opened.dist + ' m · 存活 ' + opened.elapsed + ' s',
+      '本地排行榜第 1 名 · 刷新个人新纪录！',
+      '来裂谷一决高下：https://shooting.lucumt.info',
+    ].join('\n'));
+    assert.equal(opened.nativeHidden, !opened.hasShare, '系统分享按钮仅在有 navigator.share 时显示');
+    assert.equal(opened.focused, 'shareSaveBtn');
+    assert.equal(opened.bgFocusable, false, '弹层打开时背景控件不可聚焦');
+    assert.equal(opened.overInert, true, '弹层打开时结束界面应设为 inert');
+    assert.equal(opened.topInert, true, '弹层打开时顶栏应设为 inert');
+    assert.equal(opened.toastInert, false, '提示条不应被设为 inert，保证读屏可以播报');
+
+    // 弹层打开时排行榜入口不会在底下叠加
+    await b.evaluate('window.__RIFT__.ui.openBoard(); true');
+    assert.equal(await b.evaluate('window.__RIFT__.ui.boardOpen'), false, '分享弹层打开时不应打开排行榜');
+    assert.equal(await b.evaluate('document.getElementById("screenBoard").hidden'), true);
+
+    // 弹层打开时 Enter 不会重开，L 不会叠加排行榜
+    await b.evaluate('document.activeElement && document.activeElement.blur(); true');
+    await b.press('Enter');
+    await delay(160);
+    let st = await b.state();
+    assert.equal(st.state, 'gameover', '弹层内按 Enter 不应重开游戏');
+    assert.equal(st.overlay.share, true);
+    await b.press('KeyL');
+    await delay(120);
+    assert.equal(await b.evaluate('document.getElementById("screenBoard").hidden'), true, '分享弹层打开时 L 不叠加排行榜');
+    assert.equal((await b.state()).overlay.share, true);
+
+    // Esc 关闭并回到结束界面，焦点回到分享按钮，Enter 重开恢复正常
+    await b.press('Escape');
+    await delay(160);
+    st = await b.state();
+    assert.equal(st.state, 'gameover');
+    assert.equal(st.overlay.share, false);
+    assert.equal(st.overlay.over, true);
+    assert.equal(await b.evaluate('document.getElementById("screenShare").hidden'), true);
+    assert.equal(await b.evaluate('document.activeElement && document.activeElement.id'), 'shareBtn', '关闭后焦点回到分享按钮');
+    assert.equal(await b.evaluate('document.getElementById("screenOver").inert'), false, '关闭后恢复结束界面可交互');
+    assert.equal(await b.evaluate('document.querySelector(".top-actions").inert'), false, '关闭后恢复顶栏可交互');
+    await b.evaluate('document.activeElement && document.activeElement.blur(); true');
+    await b.press('Enter');
+    await delay(320);
+    assert.equal((await b.state()).state, 'playing', '焦点不在控件上时 Enter 正常重开');
+
+    // 再次结束：遮罩关闭、关闭按钮关闭
+    await makeGameOver(260);
+    await b.click('#shareBtn');
+    await b.waitFor('window.__RIFT__.ui.share.open === true', 3000);
+    await b.evaluate('document.getElementById("screenShare").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); true');
+    await delay(120);
+    assert.equal(await b.evaluate('window.__RIFT__.ui.share.open'), false, '点击遮罩关闭分享弹层');
+    assert.equal((await b.state()).state, 'gameover');
+    await b.click('#shareBtn');
+    await b.waitFor('window.__RIFT__.ui.share.open === true', 3000);
+    await b.click('#shareCloseBtn');
+    await delay(120);
+    assert.equal(await b.evaluate('window.__RIFT__.ui.share.open'), false, '关闭按钮关闭分享弹层');
+
+    // 打开状态下开始新一局 / 返回机库：弹层自动关闭并清空旧结算
+    await b.click('#shareBtn');
+    await b.waitFor('window.__RIFT__.ui.share.open === true', 3000);
+    await b.evaluate('window.__RIFT__.game.startGame("hard"); true');
+    await delay(180);
+    assert.equal(await b.evaluate('window.__RIFT__.ui.share.open'), false);
+    assert.equal(await b.evaluate('document.getElementById("screenShare").hidden'), true);
+    assert.equal((await b.state()).state, 'playing');
+
+    await makeGameOver(280);
+    await b.click('#shareBtn');
+    await b.waitFor('window.__RIFT__.ui.share.open === true', 3000);
+    await b.evaluate('window.__RIFT__.game.backToMenu(); true');
+    await delay(180);
+    assert.equal((await b.state()).state, 'menu');
+    assert.equal(await b.evaluate('window.__RIFT__.ui.share.open'), false);
+    assert.equal(await b.evaluate('document.getElementById("screenShare").hidden'), true);
+  });
+
+  await t.test('战绩分享导出：保存 PNG、复制文案及降级、系统分享与取消/失败回退', async () => {
+    await b.navigate();
+    await b.clearStorageAndReload();
+    await b.click('.diff-card[data-difficulty="hard"]');
+    await b.click('#startBtn');
+    await delay(260);
+    await b.evaluate(`(() => { const R = window.__RIFT__; R.freezeSpawns(true); R.clearField(); const g = R.game; g.player.invuln = 0; g.player.x = 0; g.player.vx = 0; g.kills = 14; g.cores = 3; g.hits = 2; g.distance = 1234; g.elapsed = 45.6; R.setScore(345); R.spawnMonster('ptera', 0, 2.4, 1.5); return true; })()`);
+    await b.waitFor('window.__RIFT__.game.state === "gameover"', 6000);
+    await delay(140);
+    await b.click('#shareBtn');
+    await b.waitFor('window.__RIFT__.ui.share.open === true', 3000);
+    await b.waitFor('!!window.__RIFT__.ui.share.blob', 3000);
+    assert.equal(await b.evaluate('window.__RIFT__.ui.share.blob instanceof Blob'), true, '打开弹层后应预生成海报 PNG Blob');
+
+    // 测试桩：剪贴板、下载锚点与 execCommand
+    const setup = await b.evaluate(`(() => {
+      window.__shareLog = { copied: [], downloads: [], shares: [], exec: [] };
+      const stubClipboard = (writeText) => {
+        try { Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: writeText }); return true; } catch (e) {}
+        try { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } }); return true; } catch (e) {}
+        return false;
+      };
+      window.__stubClipboard = stubClipboard;
+      if (!stubClipboard((t) => { window.__shareLog.copied.push(t); return Promise.resolve(); })) return { error: '无法替换剪贴板' };
+      window.__origAnchorClick = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () { window.__shareLog.downloads.push({ href: this.href, download: this.download }); };
+      window.__origExecCommand = document.execCommand;
+      document.execCommand = (cmd) => { window.__shareLog.exec.push(cmd); return window.__execResult !== false; };
+      return { ok: true, text: document.getElementById('shareText').textContent };
+    })()`);
+    assert.equal(setup.error, undefined, setup.error || '');
+    const expectedText = setup.text;
+
+    // 1) 复制文案（Clipboard API）
+    await b.click('#shareCopyBtn');
+    await b.waitFor('window.__shareLog.copied.length === 1', 2000);
+    await delay(60);
+    assert.equal((await b.evaluate('window.__shareLog')).copied[0], expectedText, '复制内容应与弹层展示的文案一致');
+    assert.ok(await b.evaluate('document.getElementById("toast").textContent.includes("已复制")'), '复制成功应 toast 提示');
+    const toastLayer = await b.evaluate(`(() => {
+      const toast = document.getElementById('toast');
+      return { on: toast.classList.contains('is-on'), z: Number(getComputedStyle(toast).zIndex) || 0, shareZ: Number(getComputedStyle(document.getElementById('screenShare')).zIndex) || 0 };
+    })()`);
+    assert.equal(toastLayer.on, true, '提示条应处于显示状态');
+    assert.ok(toastLayer.z > toastLayer.shareZ, '提示条层级应高于分享弹层，避免被遮罩盖住：' + JSON.stringify(toastLayer));
+
+    // 2) writeText 被拒绝 → execCommand('copy') 回退
+    await b.evaluate(`window.__stubClipboard(() => Promise.reject(new Error('denied'))); window.__execResult = true; true`);
+    await b.click('#shareCopyBtn');
+    await b.waitFor('window.__shareLog.exec.length === 1', 2000);
+    await delay(60);
+    assert.equal((await b.evaluate('window.__shareLog')).exec[0], 'copy');
+    assert.ok(await b.evaluate('document.getElementById("toast").textContent.includes("已复制")'));
+
+    // 3) execCommand 也失败 → 提示手动复制且无未捕获异常
+    await b.evaluate('window.__execResult = false; true');
+    await b.click('#shareCopyBtn');
+    await b.waitFor('window.__shareLog.exec.length === 2', 2000);
+    await delay(60);
+    assert.ok(await b.evaluate('document.getElementById("toast").textContent.includes("手动")'), '彻底失败时应提示手动复制');
+
+    // 3b) clipboard 与 execCommand 均不可用：仍提示手动复制且不抛出异常
+    await b.evaluate(`(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+      document.execCommand = undefined;
+      document.getElementById('toast').textContent = '';
+      return true;
+    })()`);
+    await b.click('#shareCopyBtn');
+    await b.waitFor('document.getElementById("toast").textContent.includes("手动")', 2000);
+
+    // 4) 保存图片：PNG 下载、文件名、真实图像尺寸
+    await b.click('#shareSaveBtn');
+    await b.waitFor('window.__shareLog.downloads.length === 1', 3000);
+    const saved = await b.evaluate(`(async () => {
+      const d = window.__shareLog.downloads[0];
+      const blob = await (await fetch(d.href)).blob();
+      let dims = null;
+      try { const bmp = await createImageBitmap(blob); dims = { width: bmp.width, height: bmp.height }; if (bmp.close) bmp.close(); } catch (e) { dims = { error: e.message }; }
+      return { download: d.download, href: d.href, size: blob.size, type: blob.type, dims, toast: document.getElementById('toast').textContent };
+    })()`);
+    assert.match(saved.download, /^rift-runner-345-\d{8}\.png$/);
+    assert.ok(saved.href.startsWith('blob:'), '应通过 Blob URL 下载');
+    assert.equal(saved.type, 'image/png');
+    assert.ok(saved.size > 20000, 'PNG 应包含完整画面，实际大小 ' + saved.size);
+    assert.deepEqual(saved.dims, { width: 1080, height: 1440 });
+    assert.ok(saved.toast.includes('已保存'));
+
+    // 5) 系统分享：支持时显示按钮，携带文案、链接与 PNG 文件
+    await b.evaluate(`(() => {
+      window.__shareLog.shares.length = 0;
+      Object.defineProperty(navigator, 'share', { configurable: true, value: (data) => {
+        window.__shareLog.shares.push({ title: data.title || '', text: data.text || '', url: data.url || '', files: Array.from(data.files || []).map((f) => ({ name: f.name, type: f.type, size: f.size })) });
+        return Promise.resolve();
+      } });
+      Object.defineProperty(navigator, 'canShare', { configurable: true, value: (data) => !!(data && data.files && data.files.length) });
+      return true;
+    })()`);
+    await b.press('Escape');
+    await delay(120);
+    await b.click('#shareBtn');
+    await b.waitFor('window.__RIFT__.ui.share.open === true', 3000);
+    assert.equal(await b.evaluate('document.getElementById("shareNativeBtn").hidden'), false, '支持 navigator.share 时显示系统分享按钮');
+    await b.click('#shareNativeBtn');
+    await b.waitFor('window.__shareLog.shares.length === 1', 3000);
+    const native = await b.evaluate('window.__shareLog.shares[0]');
+    assert.equal(native.text, expectedText);
+    assert.equal(native.url, 'https://shooting.lucumt.info');
+    assert.ok(native.title.includes('逐光'));
+    assert.equal(native.files.length, 1, '应附带海报文件');
+    assert.equal(native.files[0].type, 'image/png');
+    assert.match(native.files[0].name, /^rift-runner-345-\d{8}\.png$/);
+    assert.ok(native.files[0].size > 20000);
+
+    // 5b) 系统分享进行中重复点击不会重复调起，也不触发复制回退
+    await b.evaluate(`(() => {
+      window.__shareLog.shares.length = 0; window.__shareLog.copied.length = 0;
+      Object.defineProperty(navigator, 'share', { configurable: true, value: (data) => {
+        window.__shareLog.shares.push({ files: Array.from(data.files || []).length });
+        return new Promise((resolve) => { window.__resolveShare = resolve; });
+      } });
+      return true;
+    })()`);
+    await b.click('#shareNativeBtn');
+    await b.click('#shareNativeBtn');
+    await delay(120);
+    let log = await b.evaluate('window.__shareLog');
+    assert.equal(log.shares.length, 1, '系统分享进行中重复点击不应重复调用 navigator.share');
+    assert.equal(await b.evaluate('window.__RIFT__.ui.share.sharing'), true, '分享进行中应处于防重入状态');
+    await b.evaluate('window.__resolveShare(); true');
+    await delay(80);
+    assert.equal(await b.evaluate('window.__RIFT__.ui.share.sharing'), false, '分享结束后应解除防重入状态');
+    assert.equal(log.copied.length, 0);
+
+    // 6) 用户取消（AbortError）：静默、不回退复制、弹层保持打开
+    await b.evaluate(`(() => {
+      window.__shareLog.copied.length = 0; window.__shareLog.shares.length = 0;
+      window.__stubClipboard((t) => { window.__shareLog.copied.push(t); return Promise.resolve(); });
+      Object.defineProperty(navigator, 'share', { configurable: true, value: (data) => {
+        window.__shareLog.shares.push({ hasFiles: !!(data.files && data.files.length) });
+        return Promise.reject(new DOMException('cancel', 'AbortError'));
+      } });
+      return true;
+    })()`);
+    await b.click('#shareNativeBtn');
+    await b.waitFor('window.__shareLog.shares.length === 1', 3000);
+    await delay(160);
+    log = await b.evaluate('window.__shareLog');
+    assert.equal(log.shares.length, 1, '取消后不应重试无文件分享');
+    assert.equal(log.copied.length, 0, '用户取消不触发复制回退');
+    assert.equal(await b.evaluate('window.__RIFT__.ui.share.open'), true, '取消后弹层保持打开');
+
+    // 7) 带文件分享失败（非取消）：回退为不带文件的文字链接分享
+    await b.evaluate(`(() => {
+      window.__shareLog.shares.length = 0;
+      Object.defineProperty(navigator, 'share', { configurable: true, value: (data) => {
+        const hasFiles = !!(data.files && data.files.length);
+        window.__shareLog.shares.push({ hasFiles });
+        return hasFiles ? Promise.reject(new Error('files not supported')) : Promise.resolve();
+      } });
+      return true;
+    })()`);
+    await b.click('#shareNativeBtn');
+    await b.waitFor('window.__shareLog.shares.length === 2', 3000);
+    await delay(100);
+    log = await b.evaluate('window.__shareLog');
+    assert.deepEqual(log.shares.map((s) => s.hasFiles), [true, false], '带文件失败后应退回纯文字链接分享');
+    assert.equal(log.copied.length, 0);
+
+    // 8) 系统分享整体失败（且 canShare 抛错）：回退复制文案
+    await b.evaluate(`(() => {
+      window.__shareLog.shares.length = 0;
+      Object.defineProperty(navigator, 'share', { configurable: true, value: () => { window.__shareLog.shares.push({}); return Promise.reject(new Error('not allowed')); } });
+      Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => { throw new Error('canShare failed'); } });
+      return true;
+    })()`);
+    await b.click('#shareNativeBtn');
+    await b.waitFor('window.__shareLog.shares.length === 1', 3000);
+    await b.waitFor('window.__shareLog.copied.length === 1', 3000);
+    assert.equal((await b.evaluate('window.__shareLog')).copied[0], expectedText, '系统分享失败（且 canShare 抛错）应回退复制文案');
+
+    // 清理测试桩
+    await b.evaluate(`(() => {
+      try { delete navigator.share; } catch (e) {}
+      try { delete navigator.canShare; } catch (e) {}
+      try { if (navigator.clipboard) delete navigator.clipboard.writeText; } catch (e) {}
+      try { delete navigator.clipboard; } catch (e) {}
+      HTMLAnchorElement.prototype.click = window.__origAnchorClick;
+      document.execCommand = window.__origExecCommand;
+      return true;
+    })()`);
+  });
+
+  await t.test('内嵌得意黑子集覆盖海报与分享弹层的全部中文', async () => {
+    await b.navigate();
+    await b.clearStorageAndReload();
+    const out = await b.evaluate(`(async () => {
+      if (document.fonts && document.fonts.ready) await document.fonts.ready;
+      const posterText = '任务终止 · 裂谷战绩最终得分新纪录本地排行榜第名击落恐龙回收星核撞击障碍飞行里程存活时间航程难度逐光简单中等困难';
+      const domText = Array.from(document.querySelectorAll('#screenOver, #screenShare')).map((el) => el.textContent || '').join('');
+      const all = Array.from(new Set((posterText + domText).match(/[\\u4e00-\\u9fff]/g) || []));
+      const mk = () => { const c = document.createElement('canvas'); c.width = 64; c.height = 64; return c.getContext('2d'); };
+      const ca = mk(); const cb = mk();
+      const draw = (ctx, font, ch) => {
+        ctx.clearRect(0, 0, 64, 64); ctx.font = font; ctx.fillStyle = '#000'; ctx.textBaseline = 'top'; ctx.fillText(ch, 4, 4);
+        return ctx.getImageData(0, 0, 64, 64).data;
+      };
+      const missing = [];
+      for (const ch of all) {
+        const a = draw(ca, '48px "Smiley Sans", sans-serif', ch);
+        const bx = draw(cb, '48px sans-serif', ch);
+        let diff = 0;
+        for (let i = 3; i < a.length; i += 4) if (a[i] !== bx[i]) diff++;
+        if (diff === 0) missing.push(ch);
+      }
+      return { count: all.length, missing: missing.join('') };
+    })()`);
+    assert.ok(out.count > 80, '应收集到足够的海报与界面汉字，实际 ' + out.count);
+    assert.equal(out.missing, '', '得意黑子集缺少字形（已回退到系统字体）：' + out.missing);
   });
 
   await t.test('全程无未捕获的运行时异常', () => {

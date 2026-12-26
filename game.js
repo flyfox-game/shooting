@@ -5671,6 +5671,373 @@ class Game {
   }
 }
 
+  /* ───────────── 65-share.js ───────────── */
+/* ==========================================================================
+   逐光 · RIFT RUNNER — 战绩分享：分享文案与 1080×1440 战报海报绘制
+   ========================================================================== */
+
+const SITE_URL = 'https://shooting.lucumt.info';
+const SHARE_CARD = { width: 1080, height: 1440 };
+
+const SHARE_FONT_CN = '"Smiley Sans", "PingFang SC", "Microsoft YaHei", sans-serif';
+const SHARE_FONT_NUM = '"Barlow Condensed", "Arial Narrow", sans-serif';
+const SHARE_FONT_MIX = '"Barlow Condensed", "Smiley Sans", sans-serif';
+
+const SHARE_PALETTES = {
+  day: {
+    ink: '#120c09',
+    inkRgb: [18, 12, 9],
+    accent: '#ff6b2c',
+    accentInk: '#1c0d06',
+    accentText: '#ffb27c',
+    paper: '#fff3e0',
+    paperRgb: [255, 243, 224],
+    gold: '#ffd166',
+    goldInk: '#1e1405',
+    fallbackTop: '#8a5636',
+    fallbackBottom: '#2a1a12',
+  },
+  night: {
+    ink: '#050817',
+    inkRgb: [5, 8, 23],
+    accent: '#3ee6ff',
+    accentInk: '#031019',
+    accentText: '#7cecff',
+    paper: '#ecf7ff',
+    paperRgb: [236, 247, 255],
+    gold: '#ffd166',
+    goldInk: '#1e1405',
+    fallbackTop: '#1a2850',
+    fallbackBottom: '#0a1026',
+  },
+};
+
+function shareRgba(rgb, alpha) {
+  return 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + alpha + ')';
+}
+
+function shareFont(weight, size, family) {
+  return weight + ' ' + size + 'px ' + family;
+}
+
+function sharePad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+/** 海报日期：YYYY.MM.DD */
+function formatShareDate(ts) {
+  const t = Number(ts);
+  const d = new Date(Number.isFinite(t) && t > 0 ? t : Date.now());
+  return d.getFullYear() + '.' + sharePad2(d.getMonth() + 1) + '.' + sharePad2(d.getDate());
+}
+
+/** 下载文件名中的日期：YYYYMMDD */
+function formatShareStamp(ts) {
+  const t = Number(ts);
+  const d = new Date(Number.isFinite(t) && t > 0 ? t : Date.now());
+  return String(d.getFullYear()) + sharePad2(d.getMonth() + 1) + sharePad2(d.getDate());
+}
+
+/**
+ * 生成可复制的战绩文案。
+ * payload: { stats, newRecord, entered, rank, url? }
+ * stats 字段与 game.deathStats 一致：score / kills / cores / hits / distance / elapsed / difficulty
+ */
+function buildShareText(payload) {
+  const p = payload || {};
+  const s = p.stats || {};
+  const d = DIFFICULTIES[s.difficulty] || DIFFICULTIES.medium;
+  const score = Math.max(0, Math.round(Number(s.score) || 0));
+  const kills = Math.max(0, Math.floor(Number(s.kills) || 0));
+  const cores = Math.max(0, Math.floor(Number(s.cores) || 0));
+  const hits = Math.max(0, Math.floor(Number(s.hits) || 0));
+  const distance = Math.max(0, Math.round(Number(s.distance) || 0));
+  const elapsed = Math.max(0, Number(s.elapsed) || 0);
+
+  const lines = [];
+  lines.push('【逐光 · RIFT RUNNER】我在「' + d.name + '」难度拿下 ' + score + ' 分！');
+  lines.push(
+    '击落恐龙 ' + kills + ' 只 · 回收星核 ' + cores + ' 枚 · 撞击障碍 ' + hits + ' 次 · ' +
+    '飞行 ' + distance + ' m · 存活 ' + elapsed.toFixed(1) + ' s'
+  );
+  const marks = [];
+  const rank = Math.floor(Number(p.rank) || 0);
+  if (p.entered && rank > 0) marks.push('本地排行榜第 ' + rank + ' 名');
+  if (p.newRecord) marks.push('刷新个人新纪录');
+  if (marks.length) lines.push(marks.join(' · ') + '！');
+  lines.push('来裂谷一决高下：' + (p.url || SITE_URL));
+  return lines.join('\n');
+}
+
+// ───────────────────────── 海报绘制辅助 ─────────────────────────
+
+function drawShareScene(ctx, scene, pal, w, sceneH) {
+  let drawn = false;
+  if (scene && scene.width > 0 && scene.height > 0) {
+    try {
+      const sw = scene.width;
+      const sh = scene.height;
+      const scale = Math.max(w / sw, sceneH / sh);
+      const cw = w / scale;
+      const ch = sceneH / scale;
+      ctx.drawImage(scene, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, w, sceneH);
+      drawn = true;
+    } catch (e) {
+      drawn = false;
+    }
+  }
+  if (!drawn) {
+    const g = ctx.createLinearGradient(0, 0, 0, sceneH);
+    g.addColorStop(0, pal.fallbackTop);
+    g.addColorStop(1, pal.fallbackBottom);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, sceneH);
+  }
+  // 底部渐变融入墨色底
+  const fadeStart = sceneH * 0.34;
+  const fade = ctx.createLinearGradient(0, fadeStart, 0, sceneH);
+  fade.addColorStop(0, shareRgba(pal.inkRgb, 0));
+  fade.addColorStop(0.62, shareRgba(pal.inkRgb, 0.82));
+  fade.addColorStop(1, shareRgba(pal.inkRgb, 1));
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, fadeStart, w, sceneH - fadeStart);
+  // 左侧与顶部压暗，保证品牌与标签可读
+  const side = ctx.createLinearGradient(0, 0, 760, 0);
+  side.addColorStop(0, shareRgba(pal.inkRgb, 0.68));
+  side.addColorStop(1, shareRgba(pal.inkRgb, 0));
+  ctx.fillStyle = side;
+  ctx.fillRect(0, 0, 760, sceneH);
+  const top = ctx.createLinearGradient(0, 0, 0, 190);
+  top.addColorStop(0, shareRgba(pal.inkRgb, 0.45));
+  top.addColorStop(1, shareRgba(pal.inkRgb, 0));
+  ctx.fillStyle = top;
+  ctx.fillRect(0, 0, w, 190);
+}
+
+function drawShareBrand(ctx, pal) {
+  // 横向切割的太阳圆盘
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(92, 94, 27, 0, TAU);
+  ctx.closePath();
+  ctx.fillStyle = pal.accent;
+  ctx.fill();
+  ctx.clip();
+  ctx.fillStyle = pal.ink;
+  ctx.fillRect(58, 90, 68, 5);
+  ctx.fillRect(64, 101, 56, 4);
+  ctx.fillRect(72, 111, 40, 4);
+  ctx.restore();
+
+  ctx.save();
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  ctx.font = shareFont(400, 58, SHARE_FONT_CN);
+  ctx.fillStyle = pal.paper;
+  ctx.fillText('逐光', 136, 107);
+  ctx.font = shareFont(700, 27, SHARE_FONT_NUM);
+  ctx.fillStyle = pal.accentText;
+  ctx.fillText('RIFT RUNNER', 139, 144);
+  ctx.restore();
+}
+
+function drawShareDifficulty(ctx, pal, d, right, top) {
+  const cnFont = shareFont(400, 31, SHARE_FONT_CN);
+  const enFont = shareFont(700, 31, SHARE_FONT_NUM);
+  ctx.save();
+  ctx.font = cnFont;
+  const wCn = ctx.measureText(d.name).width;
+  ctx.font = enFont;
+  const wEn = ctx.measureText(d.latin).width;
+  const gap = 18;
+  const padX = 26;
+  const skew = 12;
+  const h = 58;
+  const w = Math.ceil(wCn + wEn + gap + padX * 2 + skew);
+  const x = right - w;
+  ctx.beginPath();
+  ctx.moveTo(x + skew, top);
+  ctx.lineTo(x + w, top);
+  ctx.lineTo(x + w - skew, top + h);
+  ctx.lineTo(x, top + h);
+  ctx.closePath();
+  ctx.fillStyle = shareRgba(pal.inkRgb, 0.72);
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = shareRgba(pal.paperRgb, 0.34);
+  ctx.stroke();
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  const ty = top + h / 2 + 2;
+  const tx = x + padX + skew * 0.5;
+  ctx.font = cnFont;
+  ctx.fillStyle = pal.paper;
+  ctx.fillText(d.name, tx, ty);
+  ctx.font = enFont;
+  ctx.fillStyle = pal.accentText;
+  ctx.fillText(d.latin, tx + wCn + gap, ty);
+  ctx.restore();
+}
+
+/** 右对齐的斜切标签，返回标签宽度 */
+function drawShareTag(ctx, right, top, h, text, font, bg, color, padX, skew) {
+  ctx.save();
+  ctx.font = font;
+  const tw = ctx.measureText(text).width;
+  const w = Math.ceil(tw) + padX * 2 + skew;
+  const x = right - w;
+  ctx.beginPath();
+  ctx.moveTo(x + skew, top);
+  ctx.lineTo(x + w, top);
+  ctx.lineTo(x + w - skew, top + h);
+  ctx.lineTo(x, top + h);
+  ctx.closePath();
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x + padX + skew * 0.5, top + h / 2 + 1);
+  ctx.restore();
+  return w;
+}
+
+function fitShareScoreFont(ctx, text, maxW, maxPx, minPx) {
+  let px = maxPx;
+  while (px > minPx) {
+    ctx.font = 'italic 800 ' + px + 'px ' + SHARE_FONT_NUM;
+    if (ctx.measureText(text).width <= maxW) break;
+    px -= 8;
+  }
+  return 'italic 800 ' + px + 'px ' + SHARE_FONT_NUM;
+}
+
+/**
+ * 在 1080×1440 画布上绘制本局战报海报（用户返回后释放）。
+ * payload: { stats, newRecord, entered, rank, date, theme, url? }
+ * scene: 游戏主画布（#scene），可为 null / 空画布
+ */
+function renderShareCard(ctx, payload, scene) {
+  const W = SHARE_CARD.width;
+  const H = SHARE_CARD.height;
+  const SCENE_H = 760;
+  const p = payload || {};
+  const s = p.stats || {};
+  const pal = p.theme === 'night' ? SHARE_PALETTES.night : SHARE_PALETTES.day;
+  const d = DIFFICULTIES[s.difficulty] || DIFFICULTIES.medium;
+  const score = Math.max(0, Math.round(Number(s.score) || 0));
+  const kills = Math.max(0, Math.floor(Number(s.kills) || 0));
+  const cores = Math.max(0, Math.floor(Number(s.cores) || 0));
+  const hits = Math.max(0, Math.floor(Number(s.hits) || 0));
+  const distance = Math.max(0, Math.round(Number(s.distance) || 0));
+  const elapsed = Math.max(0, Number(s.elapsed) || 0);
+  const rank = Math.floor(Number(p.rank) || 0);
+  const left = 64;
+  const right = W - 64;
+
+  ctx.save();
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+
+  // 1) 墨色底 + 顶部场景
+  ctx.fillStyle = pal.ink;
+  ctx.fillRect(0, 0, W, H);
+  drawShareScene(ctx, scene, pal, W, SCENE_H);
+  drawShareBrand(ctx, pal);
+  drawShareDifficulty(ctx, pal, d, right, 64);
+
+  // 2) 标题区
+  ctx.fillStyle = pal.accent;
+  ctx.fillRect(left, 772, 7, 40);
+  ctx.font = shareFont(400, 38, SHARE_FONT_CN);
+  ctx.fillStyle = pal.accentText;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText('任务终止 · 裂谷战绩', left + 24, 806);
+
+  ctx.font = shareFont(400, 31, SHARE_FONT_CN);
+  ctx.fillStyle = shareRgba(pal.paperRgb, 0.62);
+  ctx.fillText('最终得分', left, 868);
+
+  // 3) 超大分数（位数多时自动缩小）
+  const scoreText = String(score);
+  ctx.font = fitShareScoreFont(ctx, scoreText, 620, 260, 150);
+  ctx.fillStyle = pal.paper;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(scoreText, left - 6, 1082);
+
+  // 4) 标签：新纪录（金）/ 本地排行榜名次（强调色）
+  let tagTop = 884;
+  const tagFont = shareFont(400, 31, SHARE_FONT_CN);
+  if (p.newRecord) {
+    drawShareTag(ctx, right, tagTop, 52, '新纪录', tagFont, pal.gold, pal.goldInk, 22, 12);
+    tagTop += 66;
+  }
+  if (p.entered && rank > 0) {
+    drawShareTag(ctx, right, tagTop, 52, '本地排行榜 第 ' + rank + ' 名', tagFont, pal.accent, pal.accentInk, 22, 12);
+  }
+
+  // 5) 六项统计（3 列 × 2 行，与结束界面一致）
+  ctx.fillStyle = shareRgba(pal.paperRgb, 0.2);
+  ctx.fillRect(left, 1118, right - left, 2);
+
+  const cells = [
+    ['击落恐龙', String(kills)],
+    ['回收星核', String(cores)],
+    ['撞击障碍', String(hits)],
+    ['飞行里程', distance + ' m'],
+    ['存活时间', elapsed.toFixed(1) + ' s'],
+    ['航程难度', d.name],
+  ];
+  const colW = (right - left) / 3;
+  const labelFont = shareFont(400, 28, SHARE_FONT_CN);
+  for (let i = 0; i < cells.length; i++) {
+    const col = i % 3;
+    const row = i < 3 ? 0 : 1;
+    const x = left + col * colW;
+    const labelY = row === 0 ? 1162 : 1276;
+    const valueY = row === 0 ? 1220 : 1334;
+    ctx.font = labelFont;
+    ctx.fillStyle = shareRgba(pal.paperRgb, 0.6);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(cells[i][0], x, labelY);
+    ctx.font = shareFont(700, 58, SHARE_FONT_MIX);
+    ctx.fillStyle = pal.paper;
+    ctx.fillText(cells[i][1], x, valueY);
+  }
+
+  // 6) 页脚
+  ctx.fillStyle = shareRgba(pal.paperRgb, 0.2);
+  ctx.fillRect(left, 1356, right - left, 2);
+
+  const dateStr = formatShareDate(p.date);
+  ctx.font = shareFont(400, 26, SHARE_FONT_CN);
+  ctx.fillStyle = shareRgba(pal.paperRgb, 0.78);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText('逐光 · RIFT RUNNER', left, 1400);
+  const brandW = ctx.measureText('逐光 · RIFT RUNNER').width;
+  ctx.font = shareFont(600, 26, SHARE_FONT_NUM);
+  ctx.fillStyle = shareRgba(pal.paperRgb, 0.5);
+  ctx.fillText(dateStr, left + brandW + 18, 1400);
+
+  const host = String(p.url || SITE_URL).replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  ctx.font = shareFont(700, 30, SHARE_FONT_NUM);
+  ctx.fillStyle = pal.accent;
+  ctx.textAlign = 'right';
+  ctx.fillText(host, right, 1400);
+  ctx.textAlign = 'left';
+
+  // 7) 底部整宽强调色装饰条
+  ctx.fillStyle = pal.accent;
+  ctx.fillRect(0, H - 14, W, 14);
+
+  ctx.restore();
+}
+
   /* ───────────── 70-ui.js ───────────── */
 /* ==========================================================================
    逐光 · RIFT RUNNER — 界面交互、HUD 同步、键鼠与触屏输入
@@ -5754,6 +6121,14 @@ class UI {
       overMenuBtn: id('overMenuBtn'),
       overBoardBtn: id('overBoardBtn'),
       overRank: id('overRank'),
+      shareBtn: id('shareBtn'),
+      screenShare: id('screenShare'),
+      shareCanvas: id('shareCanvas'),
+      shareCloseBtn: id('shareCloseBtn'),
+      shareText: id('shareText'),
+      shareSaveBtn: id('shareSaveBtn'),
+      shareCopyBtn: id('shareCopyBtn'),
+      shareNativeBtn: id('shareNativeBtn'),
       boardBtn: id('boardBtn'),
       screenBoard: id('screenBoard'),
       boardList: id('boardList'),
@@ -5788,6 +6163,8 @@ class UI {
     this.countRaf = 0;
     this.boardOpen = false;
     this.boardReturnFocus = null;
+    this.lastOver = null;
+    this.share = { open: false, opening: false, token: 0, text: '', blob: null, returnFocus: null, sharing: false, inerted: null };
 
     this._onKeyDown = this.onKeyDown.bind(this);
     this._onKeyUp = this.onKeyUp.bind(this);
@@ -5859,6 +6236,27 @@ class UI {
     e.boardCloseBtn2.addEventListener('click', () => this.closeBoard());
     e.screenBoard.addEventListener('pointerdown', (ev) => {
       if (ev.target === e.screenBoard) this.closeBoard();
+    });
+    // 战绩分享：结束界面的入口、弹层关闭与遮罩
+    e.shareBtn.addEventListener('click', () => this.openShare());
+    e.shareCloseBtn.addEventListener('click', () => this.closeShare());
+    e.screenShare.addEventListener('pointerdown', (ev) => {
+      if (ev.target === e.screenShare) this.closeShare();
+    });
+    e.shareSaveBtn.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playClick();
+      this.saveShareImage();
+    });
+    e.shareCopyBtn.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playClick();
+      this.copyShareText();
+    });
+    e.shareNativeBtn.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playClick();
+      this.nativeShare();
     });
 
     // 触屏按钮
@@ -5951,6 +6349,13 @@ class UI {
     }
 
     const g = this.game;
+    if (this.share.open || this.share.opening) {
+      if (code === 'Escape') {
+        ev.preventDefault();
+        if (!ev.repeat) this.closeShare();
+      }
+      return;
+    }
     if (this.boardOpen) {
       if (code === 'Escape' || code === 'KeyL' || code === 'Enter' || code === 'NumpadEnter' || code === 'Space') {
         ev.preventDefault();
@@ -6020,6 +6425,8 @@ class UI {
 
     if (g.state === 'gameover') {
       if ((code === 'Enter' || code === 'NumpadEnter') && !ev.repeat) {
+        // 焦点在按钮 / 链接上时交给浏览器原生激活（再战一局、分享战绩、查看排行榜、返回机库）
+        if (onControl) return;
         ev.preventDefault();
         g.startGame(g.difficulty);
       } else if (code === 'Escape' && !ev.repeat) {
@@ -6189,6 +6596,7 @@ class UI {
   openBoard() {
     const g = this.game;
     if (this.boardOpen) return;
+    if (this.share.open || this.share.opening) return;
     if (g.state !== 'menu' && g.state !== 'gameover') return;
     this.audio.unlock();
     this.audio.playClick();
@@ -6214,10 +6622,295 @@ class UI {
     }
   }
 
+  // ───────────────────────── 战绩分享 ─────────────────────────
+
+  /** 汇总本局结算数据，供海报与文案使用 */
+  buildSharePayload() {
+    const o = this.lastOver;
+    if (!o || !o.stats) return null;
+    const lr = this.game.lastRunRecord;
+    const entered = !!(lr && lr.entered);
+    const rec = lr && lr.record;
+    return {
+      stats: o.stats,
+      newRecord: !!o.newRecord,
+      entered,
+      rank: entered ? lr.rank : 0,
+      date: (rec && Number(rec.date)) || Date.now(),
+      theme: this.game.theme,
+      url: SITE_URL,
+    };
+  }
+
+  canNativeShare() {
+    return typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  }
+
+  /** 海报会用到得意黑与 Barlow Condensed，绘制前确保内嵌字体已就绪 */
+  async ensureShareFonts() {
+    if (!document.fonts || !document.fonts.load) return;
+    try {
+      await Promise.all([
+        document.fonts.load('400 40px "Smiley Sans"', '逐光任务终止'),
+        document.fonts.load('700 40px "Barlow Condensed"', 'RIFT RUNNER 0123456789'),
+        document.fonts.load('800 40px "Barlow Condensed"', '0123456789'),
+      ]);
+    } catch (e) { /* 字体加载失败时退回系统字体 */ }
+  }
+
+  shareAriaLabel(payload) {
+    const s = payload.stats || {};
+    const d = DIFFICULTIES[s.difficulty] || DIFFICULTIES.medium;
+    let text = '分享卡片预览：' + d.name + '难度，' + Math.max(0, Math.round(Number(s.score) || 0)) + ' 分，击落恐龙 ' +
+      Math.max(0, Math.floor(Number(s.kills) || 0)) + ' 只，回收星核 ' + Math.max(0, Math.floor(Number(s.cores) || 0)) + ' 枚';
+    if (payload.entered && payload.rank > 0) text += '，本地排行榜第 ' + payload.rank + ' 名';
+    if (payload.newRecord) text += '，新纪录';
+    return text + '。';
+  }
+
+  async openShare() {
+    const g = this.game;
+    if (g.state !== 'gameover' || this.share.open || this.share.opening || !this.lastOver) return;
+    this.audio.unlock();
+    this.audio.playClick();
+    if (this.boardOpen) this.closeBoard(false);
+    const payload = this.buildSharePayload();
+    if (!payload) return;
+    const token = ++this.share.token;
+    this.share.opening = true;
+    await this.ensureShareFonts();
+    if (token !== this.share.token || g.state !== 'gameover' || !this.share.opening) return;
+    if (this.boardOpen) {
+      this.share.opening = false;
+      return;
+    }
+    const cv = this.el.shareCanvas;
+    const ctx = cv.getContext('2d');
+    if (!ctx) {
+      this.share.opening = false;
+      return;
+    }
+    cv.width = SHARE_CARD.width;
+    cv.height = SHARE_CARD.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    renderShareCard(ctx, payload, this.el.canvas);
+
+    this.share.text = buildShareText(payload);
+    this.share.blob = null;
+    this.share.sharing = false;
+    this.share.opening = false;
+    this.share.open = true;
+    this.share.returnFocus = this.el.shareBtn;
+    this.el.shareText.textContent = this.share.text;
+    cv.setAttribute('aria-label', this.shareAriaLabel(payload));
+    this.el.shareNativeBtn.hidden = !this.canNativeShare();
+    this.el.screenShare.hidden = false;
+    this.app.dataset.share = 'open';
+    this.setShareBackgroundInert(true);
+    this.blurActive();
+    if (this.el.shareSaveBtn && this.el.shareSaveBtn.focus) this.el.shareSaveBtn.focus({ preventScroll: true });
+    // 预生成海报 PNG Blob：点击「系统分享」时可直接同步调用 navigator.share，避免 await 丢失用户手势
+    this.getShareBlob();
+  }
+
+  /** 分享弹层为模态：打开时把 #app 其余子树设为 inert，关闭时恢复（提示条除外，保持读屏可播报） */
+  setShareBackgroundInert(on) {
+    if (on) {
+      if (this.share.inerted) return;
+      const list = [];
+      for (const el of Array.from(this.app.children)) {
+        if (el === this.el.screenShare || el === this.el.toast) continue;
+        if (el.inert) continue;
+        el.inert = true;
+        list.push(el);
+      }
+      this.share.inerted = list;
+    } else {
+      const list = this.share.inerted;
+      if (!list) return;
+      for (const el of list) el.inert = false;
+      this.share.inerted = null;
+    }
+  }
+
+  closeShare(playSound = true) {
+    if (!this.share.open && !this.share.opening) return;
+    const wasOpen = this.share.open;
+    if (playSound && wasOpen) this.audio.playClick();
+    this.share.open = false;
+    this.share.opening = false;
+    this.share.sharing = false;
+    this.share.token++;
+    this.share.blob = null;
+    this.el.screenShare.hidden = true;
+    delete this.app.dataset.share;
+    this.setShareBackgroundInert(false);
+    const rf = this.share.returnFocus;
+    this.share.returnFocus = null;
+    if (wasOpen) this.blurActive();
+    if (rf && rf.focus && document.contains(rf)) {
+      try { rf.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+    }
+  }
+
+  shareFileName() {
+    const o = this.lastOver;
+    const rec = this.game.lastRunRecord && this.game.lastRunRecord.record;
+    const score = o && o.stats ? Math.max(0, Math.round(Number(o.stats.score) || 0)) : 0;
+    const date = (rec && Number(rec.date)) || Date.now();
+    return 'rift-runner-' + score + '-' + formatShareStamp(date) + '.png';
+  }
+
+  /** 把海报画布转成 PNG Blob（同一次弹层内缓存复用；弹层已关闭或重开时不写入旧结果） */
+  getShareBlob() {
+    if (this.share.blob) return Promise.resolve(this.share.blob);
+    const token = this.share.token;
+    return new Promise((resolve) => {
+      const cv = this.el.shareCanvas;
+      if (!cv || typeof cv.toBlob !== 'function') {
+        resolve(null);
+        return;
+      }
+      try {
+        cv.toBlob((blob) => {
+          if (blob && this.share.token === token) this.share.blob = blob;
+          resolve(blob || null);
+        }, 'image/png');
+      } catch (e) {
+        resolve(null);
+      }
+    });
+  }
+
+  async saveShareImage() {
+    if (!this.share.open) return;
+    const token = this.share.token;
+    const filename = this.shareFileName();
+    const blob = await this.getShareBlob();
+    if (!this.share.open || token !== this.share.token) return;
+    if (!blob) {
+      this.toast('图片生成失败，请稍后重试');
+      return;
+    }
+    try {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+      this.toast('战绩图片已保存 · 可直接发到聊天或社交平台');
+    } catch (e) {
+      this.toast('图片生成失败，请稍后重试');
+    }
+  }
+
+  /** 写入剪贴板：优先 Clipboard API，失败时回退 execCommand('copy') */
+  async writeClipboard(text) {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (e) { /* 回退到 execCommand */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-1000px';
+      ta.style.left = '-1000px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { ta.setSelectionRange(0, text.length); } catch (e) { /* 忽略 */ }
+      const ok = typeof document.execCommand === 'function' && document.execCommand('copy');
+      ta.remove();
+      return !!ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  selectShareText() {
+    try {
+      const el = this.el.shareText;
+      const sel = window.getSelection && window.getSelection();
+      if (!el || !sel) return;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch (e) { /* 忽略 */ }
+  }
+
+  async copyShareText() {
+    if (!this.share.open) return false;
+    const text = this.share.text || '';
+    const ok = await this.writeClipboard(text);
+    if (ok) {
+      this.toast('战绩文案已复制，快去分享吧');
+    } else {
+      this.toast('当前环境无法自动复制，请手动选择文案复制');
+      this.selectShareText();
+    }
+    return ok;
+  }
+
+  async nativeShare() {
+    if (!this.share.open || !this.canNativeShare() || this.share.sharing) return;
+    const token = this.share.token;
+    this.share.sharing = true;
+    try {
+      const text = this.share.text || '';
+      const base = { title: '逐光 · RIFT RUNNER', text, url: SITE_URL };
+      let data = base;
+      try {
+        if (typeof navigator.canShare === 'function') {
+          let blob = this.share.blob;
+          // 预生成的 Blob 已就绪时这里不会 await，navigator.share 在点击手势内同步调用
+          if (!blob) blob = await this.getShareBlob();
+          if (blob && typeof File === 'function') {
+            const file = new File([blob], this.shareFileName(), { type: 'image/png' });
+            if (navigator.canShare({ files: [file] })) data = { ...base, files: [file] };
+          }
+        }
+      } catch (e) {
+        data = base;
+      }
+      if (!this.share.open || token !== this.share.token) return;
+      try {
+        await navigator.share(data);
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+      if (!this.share.open || token !== this.share.token) return;
+      if (data !== base) {
+        try {
+          await navigator.share(base);
+          return;
+        } catch (err2) {
+          if (err2 && err2.name === 'AbortError') return;
+        }
+      }
+      if (!this.share.open || token !== this.share.token) return;
+      await this.copyShareText();
+    } finally {
+      if (this.share.token === token) this.share.sharing = false;
+    }
+  }
+
   // ───────────────────────── 游戏事件回调 ─────────────────────────
 
   onGameStart(game) {
     this.closeBoard(false);
+    this.closeShare(false);
+    this.lastOver = null;
     this.blurActive();
     this.el.screenMenu.hidden = true;
     this.el.screenPause.hidden = true;
@@ -6241,6 +6934,8 @@ class UI {
 
   onMenu(game) {
     this.closeBoard(false);
+    this.closeShare(false);
+    this.lastOver = null;
     this.el.screenMenu.hidden = false;
     this.el.screenPause.hidden = true;
     this.el.screenOver.hidden = true;
@@ -6320,6 +7015,8 @@ class UI {
 
   showGameOver(game, stats, newRecord) {
     this.closeBoard(false);
+    this.closeShare(false);
+    this.lastOver = { stats, newRecord: !!newRecord };
     this.app.dataset.state = 'gameover';
     this.el.screenPause.hidden = true;
     const d = DIFFICULTIES[stats.difficulty] || DIFFICULTIES.medium;
@@ -6655,6 +7352,7 @@ class UI {
   const debug = {
     game, renderer, world, effects, audio, ui,
     models: getModels(),
+    share: { SITE_URL, SHARE_CARD, buildShareText, renderShareCard },
     logic: {
       START_SCORE, SCORE_MONSTER, SCORE_ENERGY, PENALTY_OBSTACLE, THREAT_STEP, MAX_TIER,
       DIFFICULTIES, DIFFICULTY_ORDER, THEMES, MONSTER_INFO, LANES,
@@ -6694,6 +7392,7 @@ class UI {
           menu: !ui.el.screenMenu.hidden,
           pause: !ui.el.screenPause.hidden,
           over: !ui.el.screenOver.hidden,
+          share: ui.share.open,
         },
       };
     },

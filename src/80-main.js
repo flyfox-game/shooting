@@ -65,6 +65,7 @@
   const debug = {
     game, renderer, world, effects, audio, ui,
     models: getModels(),
+    share: { SITE_URL, SHARE_CARD, buildShareText, renderShareCard },
     logic: {
       START_SCORE, SCORE_MONSTER, SCORE_ENERGY, PENALTY_OBSTACLE, THREAT_STEP, MAX_TIER,
       DIFFICULTIES, DIFFICULTY_ORDER, THEMES, MONSTER_INFO, LANES,
@@ -104,6 +105,7 @@
           menu: !ui.el.screenMenu.hidden,
           pause: !ui.el.screenPause.hidden,
           over: !ui.el.screenOver.hidden,
+          share: ui.share.open,
         },
       };
     },

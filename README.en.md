@@ -56,11 +56,12 @@ A **3D rail-shooter runner** built with pure HTML + CSS + vanilla JavaScript: pi
 | `M` or the top-right sound button | Mute / unmute all sound: the button carries an `M` key badge, and the in-game hint bar, main-menu control strip and pause dialog all show `M 静音`; when muted the icon switches to a slashed speaker and turns red, and pressing again restores sound |
 | `L` or the top-right Leaderboard button | Open the local leaderboard (top 10, highest score first) from the main menu or game-over screen; close it with `Esc` / `L` / `Enter` |
 | Home screen `←` `→` or `1` `2` `3` | Switch difficulty (Easy / Medium / Hard) |
-| `Enter` | Start game on home screen; resume on pause screen; "Play Again" on game-over screen |
+| `Enter` | Start game on home screen; resume on pause screen; "Play Again" on game-over screen (when focus is on another button, Enter activates that button — e.g. Tab to "Share Result" and press `Enter` to open the share dialog) |
+| Game-over "分享战绩" (Share Result) button | Open the result-share dialog: preview a 1080×1440 battle report poster, save it as PNG, copy the share text, and invoke native sharing on devices that support it |
 | Top-right GitHub icon | Open the project repository in a new tab <https://github.com/flyfox-game/shooting.git> |
 | Touch devices | On-screen D-pad (▲ ◀ ▼ ▶) and **射击** ("Fire") button at the bottom; a quick tap on Fire still guarantees at least one shot |
 
-The pause and game-over screens provide buttons for "Resume", "Restart", "Back to Hangar", "Play Again" and "View Leaderboard", and the whole flow can also be driven from the keyboard.
+The pause and game-over screens provide buttons for "Resume", "Restart", "Back to Hangar", "Play Again", "Share Result" and "View Leaderboard", and the whole flow can also be driven from the keyboard (close the share dialog with `Esc`, a backdrop click or the close button).
 
 ## Requirements Traceability
 
@@ -85,6 +86,7 @@ The pause and game-over screens provide buttons for "Resume", "Restart", "Back t
 | Added | Mute-mode toggle key | `M` toggles mute for all sound on any screen; the top-right sound button carries an `M` badge, and the HUD hint bar, menu control strip and pause dialog all label `M 静音` |
 | Added | Both sides turned into continuous canyon walls — some towering into the sky — without occupying the road | Instead of separate peaks, each side is now a seamless terraced canyon wall: three steep cliff tiers (with thin marker beds) and two pale horizontal rock ledges above a talus apron, finished with a cap rock and flat rim; wall height undulates between 15 and 55 along the road (base range: original ranges raised by half), and occasional 54–81 sky-piercing stone towers rise behind the wall; walls and roadside props stay outside the road edge |
 | Added | Local leaderboard sorted by score, highest first | Each finished run writes score, difficulty, kills, Star Cores, distance, survival time and timestamp to local `localStorage` (`rift-runner-records-v1`), automatically sorted by score descending and trimmed to the top 10. The main menu shows a TOP 5 card on the right; the top-bar Leaderboard button or `L` opens the full TOP 10 dialog (gold / silver / bronze ranks); the game-over screen shows this run's rank and highlights the "This run" record |
+| Added | Share results after the run ends | A "分享战绩" button on the game-over screen opens a share dialog with a live-rendered 1080×1440 poster (the final game frame on top, difficulty, oversized final score, New Record / leaderboard-rank tags, six stats, date and site link, coloured by the current day/night theme). It can be saved as PNG, its share text copied (Clipboard API → `execCommand` → manual-selection fallbacks), and shared through `navigator.share` with the poster file attached where supported; cancelling stays silent and failures fall back to copying the text |
 
 ## Gameplay Rules
 
@@ -95,6 +97,7 @@ The pause and game-over screens provide buttons for "Resume", "Restart", "Back t
 - **Star Cores (energy packs)**: spawn randomly among dinosaur waves (on one of the current wave's lanes), with a golden core, spinning gyroscope rings, a cyan wireframe cage and a vertical light beam. Missing one costs no points, but forfeits +100.
 - **Pause**: `P` / `Esc` or the top-right pause button. Game time, dinosaurs, obstacles and timers freeze and music is ducked; switching the tab to the background pauses automatically.
 - **Local leaderboard**: every finished run is recorded automatically (score, difficulty, dinosaurs destroyed, Star Cores, distance, survival time and timestamp), stored in this browser and sorted by score from high to low, keeping at most the top 10. Ties are broken by distance, then kills, then earlier achievement time. The main menu shows the TOP 5 on the right; click "View Full Leaderboard", the top-bar Leaderboard button or press `L` to open the full top 10. The game-over screen shows this run's rank (or a note that it did not make the top 10), and opening the board from there highlights the "This run" entry.
+- **Share result**: click "分享战绩" on the "任务终止" results screen to open the share dialog (only available on the game-over screen; the entry is hidden during play and in the main menu). On the left is a poster rendered locally in real time: the moment the run ended is embedded on top and fades into the ink background, followed by the "逐光 RIFT RUNNER" brand, difficulty pill, oversized final score, New Record (gold) and leaderboard-rank (accent) tags when applicable, six stats (dinosaurs destroyed, Star Cores, obstacle hits, distance, survival time, difficulty), the date and `shooting.lucumt.info`; colours follow the active day/night theme. On the right the same share text is shown with "保存战绩图片" (downloads `rift-runner-<score>-<YYYYMMDD>.png`), "复制战绩文案" (Clipboard API first, then `execCommand('copy')`, then a prompt to select the text manually) and "系统分享" (shown only when `navigator.share` exists; attaches the poster PNG, stays silent when the user cancels, retries text-and-link only if sharing files fails, and finally falls back to copying the text). Close the dialog with `Esc`, a backdrop click or the close button to return to the results screen; while it is open `Enter` cannot restart the run and `L` cannot stack the leaderboard, and starting a new run or returning to the hangar closes it automatically. The share link is always <https://shooting.lucumt.info>; the poster is drawn locally and no data is uploaded.
 
 ## Three Difficulties and Dynamic Threat
 
@@ -175,7 +178,7 @@ Interface details:
 - **Alert banner**: an amber "障碍逼近 · 左右闪避" (Obstacle ahead · dodge left/right) banner lights up at the top when an obstacle enters your lane ahead.
 - **Floating text**: kills, Star Cores and obstacle hits pop up at the matching 3D position with distinct colors and sizes; a Star Core gives large golden text plus a full-screen golden flash, an obstacle hit gives red shake plus a red edge flash.
 - **Main menu**: difficulty cards styled as clipped telemetry tickets showing "Dinosaur / Speed / Obstacle" pip bars and each difficulty's best score; the subtitle line shows live first-wave size, speed range and on-screen cap for the selected difficulty; on wide screens a floating local TOP 5 leaderboard card sits on the right, showing rank, score, difficulty, kills and date, with a "View Full Leaderboard" button that opens the top 10 dialog.
-- **Results and pause**: clipped panels, oversized oblique titles, six stats (dinosaurs destroyed, Star Cores, obstacle hits, distance, survival time, difficulty), best score, a "New Record" tag and this run's local leaderboard rank; the game-over screen also offers a "View Leaderboard" button, and opening the board from there highlights the "This run" entry.
+- **Results and pause**: clipped panels, oversized oblique titles, six stats (dinosaurs destroyed, Star Cores, obstacle hits, distance, survival time, difficulty), best score, a "New Record" tag and this run's local leaderboard rank; the game-over screen also offers a "Share Result" button (opening the dialog with poster preview, text copy and native share) and a "View Leaderboard" button, and opening the board from there highlights the "This run" entry.
 - **Responsive**: narrow/touch screens automatically show a virtual D-pad and Fire button; portrait phones move the HUD panels to the top to free the skiff; landscape phones use a compact two-column menu and game layout.
 
 ## Audio Design
@@ -245,7 +248,8 @@ shooting/
 │   ├── 40-world.js            # Sky, seamless terraced canyon walls and arch (near/far LOD), road, shoulders, dust, speed lines, glows
 │   ├── 50-effects.js          # Particle pools, shockwave rings, 3D debris, combined FX
 │   ├── 60-game.js             # State machine, spawners, collisions, scoring, camera, render submit
-│   ├── 70-ui.js               # DOM/HUD sync, keyboard/mouse/touch input, UI callbacks
+│   ├── 65-share.js            # Result sharing: share-text builder and 1080×1440 poster Canvas drawing
+│   ├── 70-ui.js               # DOM/HUD sync, keyboard/mouse/touch input, UI callbacks and share dialog
 │   ├── 80-main.js             # Bootstrap, main loop, resize, debug interface window.__RIFT__
 │   └── styles.css             # Stylesheet source (with font URL placeholders)
 ├── tools/
@@ -262,7 +266,7 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the layered view, data flow, module
 
 **Source concatenation**: `node tools/build.mjs` uses only Node built-in modules, wraps the numbered sources from `00-…` to `80-…` in a single IIFE to produce `game.js`, replaces font placeholders with `data:font/woff2;base64,…` to produce `styles.css`. This script is never needed at runtime.
 
-**Debug interface**: in the console, `window.__RIFT__` exposes `game / renderer / world / effects / audio / ui / logic`, plus helpers such as `getState()`, `spawnMonster(type, x, z, speed)`, `spawnEnergy(x, z)`, `spawnObstacle(lane, z, type)`, `setScore(v)`, `clearField()`, `freezeSpawns(on)` and `setNoDamage(on)`.
+**Debug interface**: in the console, `window.__RIFT__` exposes `game / renderer / world / effects / audio / ui / logic / share`, plus helpers such as `getState()` (including `overlay.share`), `spawnMonster(type, x, z, speed)`, `spawnEnergy(x, z)`, `spawnObstacle(lane, z, type)`, `setScore(v)`, `clearField()`, `freezeSpawns(on)` and `setNoDamage(on)`; `share` exposes `SITE_URL`, `SHARE_CARD`, `buildShareText(payload)` and `renderShareCard(ctx, payload, scene)`.
 
 ## Automated Tests
 
@@ -285,7 +289,9 @@ The tests launch a headless browser through the DevTools protocol and open `file
 9. Pause/resume (keyboard and buttons), frozen time, `M` key and button mute, plus the `M 静音` labels in the HUD, main menu and pause dialog and the `M` badge on the sound button;
 10. Dinosaur contact ending the run, result data, new records, background music continuing, `Enter` restart, and best score/preferences persisting across reloads;
 11. Local leaderboard: empty-state hint, automatic recording per run, descending score order, tie-breaking and malformed-entry handling, top 10 cap, main-menu TOP 5 card, opening the dialog via top-bar button / `L` key / game-over button, run rank and "This run" highlight, and persistence across reloads;
-12. No uncaught runtime exceptions throughout.
+12. Result sharing: share-text assembly (rank / new-record combinations and omitted line), poster drawing across day/night themes with fallback scenes (including 0 and 5-digit scores), game-over entry and dialog preview, opening the dialog with a realistic Enter on the focused "Share Result" button, `inert` background and no leaderboard stacking while open, closing via `Esc` / backdrop / close button / new run / back-to-hangar with focus return, `Enter` / `L` isolation while open, toast layering above the share dialog, PNG Blob pre-generation on open, PNG saving (file name and real image dimensions), copying text with all three fallbacks (including clipboard and execCommand both missing), and native sharing (poster file attached, in-flight re-entry guard, silent cancel, file-failure retry as text-and-link, final copy fallback);
+13. Smiley Sans glyph coverage: collects every CJK character used by the poster and share dialog (140) and compares canvas rasters of `"Smiley Sans"` against the plain sans-serif fallback to confirm no character falls back to a system font;
+14. No uncaught runtime exceptions throughout.
 
 ## Local Data and How to Clear It
 
@@ -301,6 +307,6 @@ To clear them, run `localStorage.clear()` in the browser DevTools console and re
 
 ## Fonts and Licenses
 
-- Chinese display typeface: [Smiley Sans / 得意黑](https://github.com/atelier-anchor/smiley-sans) (Atelier Anchor), SIL Open Font License 1.1. The full font is kept in the repository; the subset covering the actual interface text is embedded as base64 in `styles.css`.
+- Chinese display typeface: [Smiley Sans / 得意黑](https://github.com/atelier-anchor/smiley-sans) (Atelier Anchor), SIL Open Font License 1.1. The full font is kept in the repository; the subset covering every character currently appearing in `index.html` and `src/` (including the share dialog and poster text, about 1,100 unique characters) is embedded as base64 in `styles.css`.
 - Numerals and Latin typeface: [Barlow Condensed](https://github.com/jpt/barlow) (Jeremy Tribby), SIL Open Font License 1.1; four weights are embedded in `styles.css`.
 - All other code, artwork, music and sound effects are original to this project and generated live; there are no third-party runtime dependencies.

@@ -277,6 +277,15 @@
             <span class="btn-primary__main">再战一局</span>
             <span class="btn-primary__key"><kbd>Enter</kbd></span>
           </button>
+          <button type="button" class="btn btn-ghost btn-share" id="shareBtn">
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <circle cx="12" cy="3.2" r="2" fill="currentColor"/>
+              <circle cx="4" cy="8" r="2" fill="currentColor"/>
+              <circle cx="12" cy="12.8" r="2" fill="currentColor"/>
+              <path d="M5.7 7.1l4.6-2.8M5.7 8.9l4.6 2.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+            <span>分享战绩</span>
+          </button>
           <button type="button" class="btn btn-ghost" id="overBoardBtn">查看排行榜</button>
           <button type="button" class="btn btn-ghost" id="overMenuBtn">返回机库</button>
         </div>
@@ -300,6 +309,36 @@
         <div class="board-foot">
           <span class="board-foot__note">本地记录 <code>rift-runner-records-v1</code></span>
           <button type="button" class="btn btn-ghost" id="boardCloseBtn2">关闭</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 战绩分享（仅游戏结束后可用，海报在本机生成，不上传任何数据） -->
+    <section class="screen screen-center screen-share" id="screenShare" role="dialog" aria-modal="true" aria-label="分享战绩" hidden>
+      <div class="dialog dialog--share">
+        <div class="share-head">
+          <div>
+            <p class="dialog__kicker">裂谷战绩 · 分享</p>
+            <h2 class="dialog__title dialog__title--share">分享战绩</h2>
+          </div>
+          <button type="button" class="board-close" id="shareCloseBtn" aria-label="关闭分享" title="关闭 (Esc)"><kbd>Esc</kbd></button>
+        </div>
+        <div class="share-body">
+          <figure class="share-preview">
+            <canvas id="shareCanvas" width="1080" height="1440" role="img" aria-label="分享卡片预览"></canvas>
+          </figure>
+          <div class="share-panel">
+            <p class="share-lead">已生成本局战报海报，保存图片或复制文案分享给好友；支持系统分享的设备可直接调起分享面板。</p>
+            <p class="share-text" id="shareText"></p>
+            <div class="share-actions">
+              <button type="button" class="btn btn-primary" id="shareSaveBtn">
+                <span class="btn-primary__main">保存战绩图片</span>
+              </button>
+              <button type="button" class="btn btn-ghost" id="shareCopyBtn">复制战绩文案</button>
+              <button type="button" class="btn btn-ghost" id="shareNativeBtn" hidden>系统分享</button>
+            </div>
+            <p class="share-note">图片为 1080×1440 PNG，保存在本机后可直接发到聊天或社交平台。</p>
+          </div>
         </div>
       </div>
     </section>

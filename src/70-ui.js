@@ -109,6 +109,8 @@ class UI {
     }
     this.diffBtns = Array.from(document.querySelectorAll('.diff-card'));
     this.themeBtns = [this.el.themeDay, this.el.themeNight];
+    this.pauseActionBtns = [this.el.resumeBtn, this.el.restartFromPauseBtn, this.el.menuFromPauseBtn];
+    this.overActionBtns = [this.el.againBtn, this.el.shareBtn, this.el.overBoardBtn, this.el.overMenuBtn];
 
     this.last = {
       score: null, kmh: -1, speedState: '', speedFill: -1, vignette: -1,
@@ -273,6 +275,20 @@ class UI {
     if (a && a !== document.body && typeof a.blur === 'function') a.blur();
   }
 
+  /** 在操作按钮组内用 ← → 循环移动焦点；焦点不在组内时从对应一端进入 */
+  moveActionFocus(btns, dir) {
+    if (!btns || !btns.length) return;
+    const active = document.activeElement;
+    const current = btns.indexOf(active);
+    const next = current === -1
+      ? (dir > 0 ? 0 : btns.length - 1)
+      : (current + dir + btns.length) % btns.length;
+    const target = btns[next];
+    if (!target || target === active) return;
+    target.focus({ preventScroll: true });
+    this.audio.playSelect();
+  }
+
   onBlur() {
     this.game.clearInputs();
     for (const btn of document.querySelectorAll('.tbtn.is-pressed')) btn.classList.remove('is-pressed');
@@ -346,13 +362,18 @@ class UI {
     }
 
     if (g.state === 'paused') {
-      if (code === 'KeyP' || code === 'Escape') {
+      if (code === 'ArrowLeft' || code === 'ArrowRight') {
+        ev.preventDefault();
+        if (!ev.repeat) this.moveActionFocus(this.pauseActionBtns, code === 'ArrowLeft' ? -1 : 1);
+      } else if (code === 'KeyP' || code === 'Escape') {
         ev.preventDefault();
         if (!ev.repeat) {
           this.audio.playClick();
           g.setPaused(false);
         }
       } else if ((code === 'Enter' || code === 'NumpadEnter') && !ev.repeat) {
+        // 焦点位于暂停操作按钮时交给浏览器原生激活（继续 / 重新出发 / 返回机库）
+        if (this.pauseActionBtns.includes(document.activeElement)) return;
         ev.preventDefault();
         this.audio.playClick();
         g.setPaused(false);
@@ -383,7 +404,10 @@ class UI {
     }
 
     if (g.state === 'gameover') {
-      if ((code === 'Enter' || code === 'NumpadEnter') && !ev.repeat) {
+      if (code === 'ArrowLeft' || code === 'ArrowRight') {
+        ev.preventDefault();
+        if (!ev.repeat) this.moveActionFocus(this.overActionBtns, code === 'ArrowLeft' ? -1 : 1);
+      } else if ((code === 'Enter' || code === 'NumpadEnter') && !ev.repeat) {
         // 焦点在按钮 / 链接上时交给浏览器原生激活（再战一局、分享战绩、查看排行榜、返回机库）
         if (onControl) return;
         ev.preventDefault();

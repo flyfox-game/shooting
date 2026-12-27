@@ -1262,6 +1262,121 @@ test('逐光 · RIFT RUNNER 端到端验收', async (t) => {
     })()`);
   });
 
+  await t.test('暂停与任务终止操作组：←→ 切换焦点，Enter 执行所选操作', async () => {
+    await b.navigate();
+    await b.clearStorageAndReload();
+    const activeId = () => b.evaluate('document.activeElement && document.activeElement.id');
+    let s;
+
+    // 暂停界面：继续航程 / 重新出发 / 返回机库
+    await b.click('#startBtn');
+    await delay(220);
+    await b.evaluate('window.__RIFT__.setScore(260); true');
+    await b.press('KeyP');
+    await delay(180);
+    assert.equal((await b.state()).state, 'paused');
+    assert.equal(await activeId(), 'resumeBtn', '暂停后默认聚焦继续航程');
+
+    // 选中继续航程：Enter 直接恢复且不清空本局数据
+    await b.press('Enter');
+    await delay(180);
+    s = await b.state();
+    assert.equal(s.state, 'playing', '选中继续航程后 Enter 恢复游戏');
+    assert.equal(s.score, 260, '继续航程应保留当前得分');
+    await b.press('KeyP');
+    await delay(160);
+    assert.equal(await activeId(), 'resumeBtn', '再次暂停后重新聚焦继续航程');
+
+    await b.press('ArrowRight');
+    assert.equal(await activeId(), 'restartFromPauseBtn', '暂停界面 → 切到重新出发');
+    await b.press('ArrowRight');
+    assert.equal(await activeId(), 'menuFromPauseBtn', '暂停界面 → 切到返回机库');
+    await b.press('ArrowRight');
+    assert.equal(await activeId(), 'resumeBtn', '暂停界面末尾 → 回到继续航程');
+    await b.press('ArrowLeft');
+    assert.equal(await activeId(), 'menuFromPauseBtn', '暂停界面首个 ← 回到返回机库');
+    assert.equal((await b.state()).state, 'paused', '方向键切换不应改变暂停状态');
+    await b.press('ArrowLeft');
+    assert.equal(await activeId(), 'restartFromPauseBtn');
+
+    // 选中重新出发：Enter 应触发重新开始而不是继续
+    await b.press('Enter');
+    await delay(240);
+    s = await b.state();
+    assert.equal(s.state, 'playing', '选中重新出发后 Enter 立即开新局');
+    assert.equal(s.overlay.pause, false);
+    assert.equal(s.score, 100, '重新出发应重置本局得分');
+
+    // 选中返回机库：Enter 应返回主菜单
+    await b.evaluate('window.__RIFT__.setScore(180); true');
+    await b.press('KeyP');
+    await delay(160);
+    await b.press('ArrowRight');
+    await b.press('ArrowRight');
+    assert.equal(await activeId(), 'menuFromPauseBtn');
+    await b.press('Enter');
+    await delay(200);
+    s = await b.state();
+    assert.equal(s.state, 'menu', '选中返回机库后 Enter 返回主菜单');
+    assert.equal(s.overlay.pause, false);
+
+    // 任务终止界面：再战一局 / 分享战绩 / 查看排行榜 / 返回机库
+    await b.click('#startBtn');
+    await delay(220);
+    await b.evaluate(`(() => { const R = window.__RIFT__; R.freezeSpawns(true); R.clearField(); const g = R.game; g.player.invuln = 0; g.player.x = 0; g.player.vx = 0; R.setScore(345); R.spawnMonster('ptera', 0, 2.4, 1.5); return true; })()`);
+    await b.waitFor('window.__RIFT__.game.state === "gameover"', 6000);
+    await delay(200);
+    assert.equal(await activeId(), 'againBtn', '任务终止后默认聚焦再战一局');
+
+    await b.press('ArrowLeft');
+    assert.equal(await activeId(), 'overMenuBtn', '任务终止首个 ← 绕回末尾返回机库');
+    await b.press('ArrowRight');
+    assert.equal(await activeId(), 'againBtn', '任务终止末尾 → 绕回再战一局');
+    await b.press('ArrowRight');
+    assert.equal(await activeId(), 'shareBtn', '任务终止 → 切到分享战绩');
+    await b.press('ArrowRight');
+    assert.equal(await activeId(), 'overBoardBtn', '任务终止 → 切到查看排行榜');
+    await b.press('ArrowRight');
+    assert.equal(await activeId(), 'overMenuBtn', '任务终止 → 切到返回机库');
+    assert.equal((await b.state()).state, 'gameover', '方向键切换不应离开结算界面');
+
+    // 查看排行榜：← 选中后 Enter 打开，Esc 关闭后焦点仍在该按钮
+    await b.press('ArrowLeft');
+    assert.equal(await activeId(), 'overBoardBtn');
+    await b.press('Enter');
+    await b.waitFor('window.__RIFT__.ui.boardOpen === true', 3000);
+    await delay(100);
+    assert.equal(await activeId(), 'boardCloseBtn', '打开排行榜后聚焦关闭按钮');
+    await b.press('Escape');
+    await delay(140);
+    assert.equal((await b.state()).state, 'gameover');
+    assert.equal(await b.evaluate('window.__RIFT__.ui.boardOpen'), false);
+    assert.equal(await activeId(), 'overBoardBtn', '关闭排行榜后焦点回到查看排行榜');
+
+    // 分享战绩：← 选中后 Enter 打开分享弹层
+    await b.press('ArrowLeft');
+    assert.equal(await activeId(), 'shareBtn');
+    await b.press('Enter');
+    await b.waitFor('window.__RIFT__.ui.share.open === true', 3000);
+    await delay(80);
+    assert.equal(await activeId(), 'shareSaveBtn', '打开分享弹层后聚焦保存图片');
+    await b.press('Escape');
+    await delay(160);
+    assert.equal(await b.evaluate('window.__RIFT__.ui.share.open'), false);
+    assert.equal(await activeId(), 'shareBtn', '关闭分享后焦点回到分享战绩');
+
+    // 返回机库：→ → 选中后 Enter 返回主菜单
+    await b.press('ArrowRight');
+    assert.equal(await activeId(), 'overBoardBtn');
+    await b.press('ArrowRight');
+    assert.equal(await activeId(), 'overMenuBtn');
+    await b.press('Enter');
+    await delay(200);
+    s = await b.state();
+    assert.equal(s.state, 'menu', '选中返回机库后 Enter 返回主菜单');
+    assert.equal(s.overlay.over, false);
+  });
+
   await t.test('内嵌得意黑子集覆盖海报与分享弹层的全部中文', async () => {
     await b.navigate();
     await b.clearStorageAndReload();

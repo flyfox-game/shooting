@@ -1754,6 +1754,17 @@ button:focus-visible {
   color: var(--accent-ink);
 }
 
+.over-keys {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
 .over-tip {
   margin: 16px 0 0;
   max-width: 35em;

@@ -1328,6 +1328,22 @@ test('逐光 · RIFT RUNNER 端到端验收', async (t) => {
     await delay(200);
     assert.equal(await activeId(), 'againBtn', '任务终止后默认聚焦再战一局');
 
+    const overKeys = await b.evaluate(`(() => {
+      const el = document.querySelector('#screenOver .over-keys');
+      if (!el) return null;
+      const actions = document.querySelector('#screenOver .over-actions');
+      return {
+        text: el.textContent.replace(/\\s+/g, ' ').trim(),
+        kbds: Array.from(el.querySelectorAll('kbd')).map((k) => k.textContent),
+        afterActions: !!(actions && (actions.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)),
+      };
+    })()`);
+    assert.deepEqual(overKeys, {
+      text: '←→ 切换，Enter 确认',
+      kbds: ['←', '→', 'Enter'],
+      afterActions: true,
+    }, '任务终止界面底部操作按钮之后应显示「← → 切换，Enter 确认」提示');
+
     await b.press('ArrowLeft');
     assert.equal(await activeId(), 'overMenuBtn', '任务终止首个 ← 绕回末尾返回机库');
     await b.press('ArrowRight');

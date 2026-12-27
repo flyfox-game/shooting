@@ -1277,6 +1277,22 @@ test('逐光 · RIFT RUNNER 端到端验收', async (t) => {
     assert.equal((await b.state()).state, 'paused');
     assert.equal(await activeId(), 'resumeBtn', '暂停后默认聚焦继续航程');
 
+    const pauseKeys = await b.evaluate(`(() => {
+      const el = document.querySelector('#screenPause .pause-keys');
+      if (!el) return null;
+      const actions = document.querySelector('#screenPause .dialog__actions');
+      return {
+        text: el.textContent.replace(/\\s+/g, ' ').trim(),
+        kbds: Array.from(el.querySelectorAll('kbd')).map((k) => k.textContent),
+        afterActions: !!(actions && (actions.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)),
+      };
+    })()`);
+    assert.deepEqual(pauseKeys, {
+      text: '←→ 切换，Enter 确认',
+      kbds: ['←', '→', 'Enter'],
+      afterActions: true,
+    }, '暂停界面底部操作按钮之后应显示「← → 切换，Enter 确认」提示');
+
     // 选中继续航程：Enter 直接恢复且不清空本局数据
     await b.press('Enter');
     await delay(180);
